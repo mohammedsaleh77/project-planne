@@ -1,0 +1,569 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    @apply bg-slate-50 text-slate-900 transition-all duration-500 ease-in-out;
+    font-feature-settings: 'ss01', 'ss02', 'cv01', 'cv02';
+  }
+
+  .dark body {
+    @apply bg-[#0b1120] text-slate-100;
+  }
+
+  ::selection {
+    @apply bg-primary-500/30 text-primary-700 dark:bg-primary-400/30 dark:text-primary-300;
+  }
+}
+
+/* ============================================ */
+/* تعريف كلاسات الأنيميشن في طبقة Utilities */
+/* ============================================ */
+@layer utilities {
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes fade-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes scale-in {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes slide-down {
+    from {
+      opacity: 0;
+      transform: translateY(-20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes slide-right {
+    from {
+      opacity: 0;
+      transform: translateX(-20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    50% { transform: translateY(-10px) rotate(2deg); }
+  }
+
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 5px rgba(99, 102, 241, 0.3), 0 0 10px rgba(99, 102, 241, 0.2); }
+    50% { box-shadow: 0 0 20px rgba(99, 102, 241, 0.6), 0 0 30px rgba(99, 102, 241, 0.4); }
+  }
+
+  @keyframes border-flow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-3px); }
+    75% { transform: translateX(3px); }
+  }
+
+  @keyframes rotate-in {
+    from { opacity: 0; transform: rotate(-10deg) scale(0.9); }
+    to { opacity: 1; transform: rotate(0) scale(1); }
+  }
+
+  @keyframes shimmer-bg {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
+  }
+
+  @keyframes typing {
+    from { width: 0; }
+    to { width: 100%; }
+  }
+
+  @keyframes blink-caret {
+    from, to { border-color: transparent; }
+    50% { border-color: currentColor; }
+  }
+
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  /* كلاسات الأنيميشن */
+  .animate-fade-in {
+    animation: fade-in 0.3s ease-out forwards;
+  }
+
+  .animate-fade-in-up {
+    animation: fade-in-up 0.5s ease-out forwards;
+  }
+
+  .animate-scale-in {
+    animation: scale-in 0.25s ease-out forwards;
+  }
+
+  .animate-slide-up {
+    animation: slide-up 0.4s ease-out forwards;
+  }
+
+  .animate-slide-down {
+    animation: slide-down 0.4s ease-out forwards;
+  }
+
+  .animate-slide-right {
+    animation: slide-right 0.4s ease-out forwards;
+  }
+
+  .animate-float {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  .animate-glow {
+    animation: glow 2s ease-in-out infinite;
+  }
+
+  .animate-border-flow {
+    background: linear-gradient(90deg, #6366f1, #ec4899, #6366f1);
+    background-size: 200% auto;
+    animation: border-flow 3s linear infinite;
+  }
+
+  .animate-shake {
+    animation: shake 0.3s ease-in-out;
+  }
+
+  .animate-rotate-in {
+    animation: rotate-in 0.3s cubic-bezier(0.34, 1.2, 0.64, 1) forwards;
+  }
+
+  .animate-spin-slow {
+    animation: spin 2s linear infinite;
+  }
+
+  .animate-pulse-slow {
+    animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  /* كلاسات تأخير (stagger) */
+  .animate-stagger-1 { animation-delay: 0.05s; }
+  .animate-stagger-2 { animation-delay: 0.1s; }
+  .animate-stagger-3 { animation-delay: 0.15s; }
+  .animate-stagger-4 { animation-delay: 0.2s; }
+  .animate-stagger-5 { animation-delay: 0.25s; }
+
+  /* تأثير الكتابة */
+  .typing-effect {
+    overflow: hidden;
+    white-space: nowrap;
+    border-right: 2px solid;
+    animation: typing 2s steps(40, end), blink-caret 0.75s step-end infinite;
+  }
+
+  /* كلاسات مساعدة */
+  .transition-smooth {
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .hover-lift {
+    @apply transition-all duration-300 hover:-translate-y-1 hover:shadow-xl;
+  }
+
+  .gradient-text {
+    @apply bg-gradient-to-r from-primary-600 to-purple-600 bg-clip-text text-transparent;
+  }
+}
+
+@layer components {
+  /* ============================================ */
+  /* 1. الكروت والبطاقات المحسّنة */
+  /* ============================================ */
+  .fancy-card {
+    @apply bg-white/90 dark:bg-[#1e293b]/70 backdrop-blur-xl border border-slate-200/50 dark:border-slate-700/50 shadow-lg dark:shadow-2xl rounded-3xl transition-all duration-500 hover:shadow-xl hover:scale-[1.01] hover:-translate-y-1;
+  }
+
+  .glass-card {
+    @apply bg-white/70 dark:bg-[#1e293b]/50 backdrop-blur-md border border-white/30 dark:border-slate-700/40 shadow-xl rounded-2xl transition-all duration-300 hover:bg-white/80 dark:hover:bg-[#1e293b]/60 hover:shadow-2xl;
+  }
+
+  .neumorph-card {
+    @apply bg-slate-100 dark:bg-[#1a2538] rounded-3xl shadow-[20px_20px_40px_#d1d9e8,-20px_-20px_40px_#ffffff] dark:shadow-[20px_20px_40px_#0f121b,-20px_-20px_40px_#252f42] transition-all duration-300;
+  }
+
+  /* ============================================ */
+  /* 2. أزرار تفاعلية */
+  /* ============================================ */
+  .btn-primary {
+    @apply relative overflow-hidden flex items-center gap-2 bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-700 hover:to-primary-600 text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-all duration-300 shadow-md hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm cursor-pointer;
+  }
+
+  .btn-primary::after {
+    content: '';
+    @apply absolute inset-0 bg-white/20 transform -translate-x-full transition-transform duration-300;
+  }
+
+  .btn-primary:hover::after {
+    transform: translateX(0);
+  }
+
+  .btn-ai {
+    @apply flex items-center gap-2 bg-gradient-to-r from-violet-600 via-fuchsia-600 to-indigo-600 hover:from-violet-700 hover:via-fuchsia-700 hover:to-indigo-700 text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-all duration-300 shadow-lg shadow-purple-500/30 hover:shadow-xl hover:scale-105 active:scale-95 cursor-pointer border-0 relative overflow-hidden;
+    background-size: 200% auto;
+    animation: shimmer-bg 3s linear infinite;
+  }
+
+  .btn-secondary {
+    @apply flex items-center gap-2 bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 cursor-pointer backdrop-blur-sm;
+  }
+
+  .btn-ghost {
+    @apply flex items-center gap-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium px-3 py-2 rounded-lg transition-all duration-200 cursor-pointer;
+  }
+
+  .icon-btn {
+    @apply w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-all duration-200 cursor-pointer relative;
+  }
+
+  /* ============================================ */
+  /* 3. الشريط الجانبي */
+  /* ============================================ */
+  .sidebar {
+    @apply fixed top-0 left-0 h-full bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-r border-slate-200 dark:border-slate-800 flex flex-col z-30 transition-all duration-300;
+    width: 280px;
+  }
+
+  .sidebar-logo {
+    @apply flex items-center gap-2 px-5 py-4 border-b border-slate-100 dark:border-slate-800;
+  }
+
+  .sidebar-logo-icon {
+    @apply w-8 h-8 rounded-lg bg-gradient-to-r from-primary-500 to-primary-600 flex items-center justify-center;
+  }
+
+  .sidebar-logo-text {
+    @apply text-base font-bold text-slate-900 dark:text-white;
+  }
+
+  .sidebar-section-label {
+    @apply text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider px-5 pt-5 pb-1;
+  }
+
+  .sidebar-nav {
+    @apply flex-1 overflow-y-auto py-2 px-3;
+  }
+
+  .sidebar-link {
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 transition-all duration-200 cursor-pointer relative overflow-hidden;
+  }
+
+  .sidebar-link::before {
+    content: '';
+    @apply absolute left-0 top-0 h-full w-0 bg-primary-500/10 dark:bg-primary-400/10 transition-all duration-300 rounded-xl;
+  }
+
+  .sidebar-link:hover::before {
+    width: 100%;
+  }
+
+  .sidebar-link:hover {
+    @apply text-primary-600 dark:text-primary-400 translate-x-1;
+  }
+
+  .sidebar-link.active {
+    @apply bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 shadow-sm;
+  }
+
+  .sidebar-user {
+    @apply flex items-center gap-3 px-5 py-4 border-t border-slate-100 dark:border-slate-800;
+  }
+
+  .sidebar-avatar {
+    @apply w-8 h-8 rounded-full bg-gradient-to-r from-primary-500 to-primary-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0;
+  }
+
+  /* ============================================ */
+  /* 4. الرأس والبحث */
+  /* ============================================ */
+  .header {
+    @apply fixed top-0 right-0 h-[60px] bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-6 z-20;
+    left: 280px;
+  }
+
+  .search-bar {
+    @apply flex items-center gap-2 bg-slate-100 dark:bg-slate-800 rounded-full px-4 py-2 w-72 text-sm text-slate-500 dark:text-slate-400 transition-all duration-200;
+  }
+
+  .search-bar:focus-within {
+    @apply ring-2 ring-primary-300 dark:ring-primary-700 bg-white dark:bg-slate-900;
+  }
+
+  .search-bar input {
+    @apply bg-transparent outline-none w-full text-slate-700 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500;
+  }
+
+  /* ============================================ */
+  /* 5. المحتوى الرئيسي */
+  /* ============================================ */
+  .main-content {
+    margin-left: 280px;
+    margin-top: 60px;
+    padding: 2rem;
+    min-height: calc(100vh - 60px);
+  }
+
+  .page-title {
+    @apply text-2xl font-bold text-slate-900 dark:text-white;
+  }
+
+  .page-subtitle {
+    @apply text-sm text-slate-500 dark:text-slate-400 mt-0.5;
+  }
+
+  /* ============================================ */
+  /* 6. الكروت الإحصائية */
+  /* ============================================ */
+  .card {
+    @apply bg-white dark:bg-[#1e293b] rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm transition-all duration-300 hover:shadow-md;
+  }
+
+  .stat-card {
+    @apply card p-5 flex items-center justify-between;
+  }
+
+  /* ============================================ */
+  /* 7. الشارات */
+  /* ============================================ */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold transition-all duration-200;
+  }
+
+  .badge-active {
+    @apply badge bg-gradient-to-r from-primary-500 to-primary-600 text-white shadow-sm;
+  }
+
+  .badge-completed {
+    @apply badge bg-gradient-to-r from-emerald-500 to-green-600 text-white;
+  }
+
+  .badge-overdue {
+    @apply badge bg-gradient-to-r from-rose-500 to-red-600 text-white;
+  }
+
+  .badge-paused {
+    @apply badge bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300;
+  }
+
+  .priority-critical {
+    @apply badge bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400;
+  }
+
+  .priority-high {
+    @apply badge bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400;
+  }
+
+  .priority-medium {
+    @apply badge bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400;
+  }
+
+  .priority-low {
+    @apply badge bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400;
+  }
+
+  /* ============================================ */
+  /* 8. شريط التقدم */
+  /* ============================================ */
+  .progress-bar {
+    @apply w-full h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden mt-2;
+  }
+
+  .progress-fill {
+    @apply h-full rounded-full transition-all duration-500 bg-gradient-to-r from-primary-500 to-primary-600;
+  }
+
+  /* ============================================ */
+  /* 9. لوحة Kanban */
+  /* ============================================ */
+  .kanban-wrapper {
+    @apply flex gap-4 overflow-x-auto pb-4;
+    min-height: calc(100vh - 200px);
+  }
+
+  .kanban-column {
+    @apply flex-shrink-0 w-80 bg-slate-100/80 dark:bg-slate-800/40 rounded-2xl p-4 flex flex-col gap-3 backdrop-blur-sm border border-slate-200/50 dark:border-slate-700/50;
+  }
+
+  .kanban-column-header {
+    @apply flex items-center justify-between mb-1 px-1;
+  }
+
+  .kanban-column-title {
+    @apply text-sm font-semibold text-slate-700 dark:text-slate-200;
+  }
+
+  .kanban-count {
+    @apply w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center justify-center;
+  }
+
+  .kanban-card {
+    @apply bg-white dark:bg-[#1e293b] rounded-xl p-3 shadow-md border border-slate-100 dark:border-slate-700 cursor-pointer transition-all duration-200 hover:shadow-xl hover:-translate-y-1 hover:border-primary-200 dark:hover:border-primary-700;
+  }
+
+  .kanban-add-btn {
+    @apply flex items-center gap-2 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 text-sm px-1 py-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-all duration-150 cursor-pointer mt-1 border-2 border-dashed border-slate-200 dark:border-slate-700 justify-center;
+  }
+
+  /* ============================================ */
+  /* 10. نافذة مودال */
+  /* ============================================ */
+  .modal-overlay {
+    @apply fixed inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4;
+  }
+
+  .modal-box {
+    @apply bg-white dark:bg-[#1e293b] rounded-3xl shadow-2xl w-full max-w-md p-6 border border-slate-100 dark:border-slate-700;
+  }
+
+  .modal-title {
+    @apply text-lg font-bold text-slate-900 dark:text-white mb-4;
+  }
+
+  /* ============================================ */
+  /* 11. حقول الإدخال */
+  /* ============================================ */
+  .form-label {
+    @apply block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1;
+  }
+
+  .form-input, .form-textarea, .form-select {
+    @apply w-full px-4 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 bg-white dark:bg-[#0f172a] focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:border-primary-500 transition-all duration-200;
+  }
+
+  /* ============================================ */
+  /* 12. إشعارات وتحسينات إضافية */
+  /* ============================================ */
+  .notification-dot {
+    @apply absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse;
+  }
+
+  .toast-notification {
+    @apply fixed bottom-6 right-6 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-4 flex items-center gap-3 border-l-4 border-primary-500 z-50;
+  }
+
+  .loader-fancy {
+    @apply w-12 h-12 border-4 border-primary-200 dark:border-primary-800 border-t-primary-600 dark:border-t-primary-400 rounded-full;
+  }
+
+  /* تأثير توهج للكروت المهمة */
+  .card-glow {
+    @apply relative overflow-hidden;
+  }
+
+  .card-glow::before {
+    content: '';
+    @apply absolute -inset-1 bg-gradient-to-r from-primary-400 to-purple-400 opacity-0 blur-xl transition-opacity duration-500 rounded-3xl;
+    z-index: -1;
+  }
+
+  .card-glow:hover::before {
+    opacity: 0.5;
+  }
+
+  /* تحسين شريط التمرير */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-slate-100 dark:bg-slate-800 rounded-full;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-slate-300 dark:bg-slate-600 rounded-full transition-all duration-200;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-primary-400 dark:bg-primary-500;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 10px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 10px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+}
+
+/* تحسين أداء الأنيميشن */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
