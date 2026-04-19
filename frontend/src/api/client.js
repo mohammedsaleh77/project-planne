@@ -14,7 +14,7 @@ function logout() {
 
 async function request(path, options = {}, isRetry = false) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
 
   try {
     let res = await fetch(`${BASE_URL}${path}`, {
@@ -30,7 +30,6 @@ async function request(path, options = {}, isRetry = false) {
 
     clearTimeout(timeoutId);
 
-    // Handle 401 Unauthorized
     if (res.status === 401 && !isRetry) {
       const refreshToken = localStorage.getItem('refreshToken');
       if (refreshToken) {
@@ -47,7 +46,6 @@ async function request(path, options = {}, isRetry = false) {
             if (data.refresh) {
               localStorage.setItem('refreshToken', data.refresh);
             }
-            // Retry the original request
             return request(path, options, true);
           } else {
             logout();
@@ -65,7 +63,6 @@ async function request(path, options = {}, isRetry = false) {
       throw new Error(error.error || error.detail || `Request failed (${res.status})`);
     }
 
-    // Handle empty responses (e.g. 204 No Content)
     if (res.status === 204) return {};
     const text = await res.text();
     return text ? JSON.parse(text) : {};
@@ -110,4 +107,13 @@ export const api = {
   // AI
   generatePlan: (data) => request('/ai/plan', { method: 'POST', body: data }),
   savePlan: (data) => request('/ai/save-plan', { method: 'POST', body: data }),
+
+  // ============== Team Management ==============
+  getTeamMembers: () => request('/team/members'),
+  getPendingInvites: () => request('/team/invites'),
+  sendInvite: (data) => request('/team/invite', { method: 'POST', body: data }),
+  cancelInvite: (inviteId) => request(`/team/invite/${inviteId}`, { method: 'DELETE' }),
+  resendInvite: (inviteId) => request(`/team/invite/${inviteId}/resend`, { method: 'POST' }),
+  removeTeamMember: (memberId) => request(`/team/members/${memberId}`, { method: 'DELETE' }),
+  updateMemberRole: (memberId, role) => request(`/team/members/${memberId}/role`, { method: 'PATCH', body: { role } }),
 };

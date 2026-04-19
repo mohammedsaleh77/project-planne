@@ -1,130 +1,177 @@
 import { useEffect, useState } from 'react';
-import { Users, Plus, Mail } from 'lucide-react';
+import { Users, Search, UserPlus, CheckCircle, Crown, Clock } from 'lucide-react';
 import { api } from '../api/client';
-
-const ROLE_COLORS = {
-  Admin: 'bg-primary-600 text-white',
-  Member: 'bg-slate-100 text-slate-600',
-  Viewer: 'bg-green-100 text-green-700',
-};
-
-function MemberCard({ user }) {
-  const initials = user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  const avatarColors = ['#7c3aed','#2563eb','#16a34a','#dc2626','#d97706','#0891b2'];
-  const color = avatarColors[user.name.charCodeAt(0) % avatarColors.length];
-
-  return (
-    <div className="card p-5 flex items-center gap-4 hover:shadow-md transition-all duration-200 animate-fade-in">
-      <div
-        className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-lg flex-shrink-0"
-        style={{ backgroundColor: color }}
-      >
-        {initials}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="font-semibold text-slate-900">{user.name}</p>
-        <div className="flex items-center gap-1.5 mt-0.5">
-          <Mail size={12} className="text-slate-400" />
-          <p className="text-sm text-slate-500 truncate">{user.email}</p>
-        </div>
-      </div>
-      <span className={`badge ${ROLE_COLORS[user.role] || 'bg-slate-100 text-slate-600'}`}>
-        {user.role}
-      </span>
-    </div>
-  );
-}
+import { useLanguage } from '../context/LanguageContext';
+import { motion } from 'framer-motion';
+import InviteModal from '../components/InviteModal';
+import TeamMemberCard from '../components/TeamMemberCard';
 
 export default function Team() {
-  const [users, setUsers] = useState([]);
+  const { t, dir } = useLanguage();
+  const [team, setTeam] = useState([]);
+  const [pendingInvites, setPendingInvites] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState('Member');
-  const [saving, setSaving] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showInviteModal, setShowInviteModal] = useState(false);
 
-  const load = () => {
-    api.getUsers().then(setUsers).catch(console.error).finally(() => setLoading(false));
-  };
-
-  useEffect(() => { load(); }, []);
-
-  const handleAdd = async (e) => {
-    e.preventDefault();
-    setSaving(true);
+  const loadData = async () => {
     try {
-      await api.createUser({ name, email, role });
-      setName(''); setEmail(''); setRole('Member'); setShowForm(false);
-      load();
+      setLoading(true);
+      const [members, invites] = await Promise.all([
+        api.getTeamMembers(),
+        api.getPendingInvites()
+      ]);
+      setTeam(members || []);
+      setPendingInvites(invites || []);
     } catch (err) {
-      alert(err.message);
+      console.error(err);
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
   };
 
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleRemoveMember = async (memberId) => {
+    if (window.confirm(t('confirmRemove'))) {
+      try {
+        await api.removeTeamMember(memberId);
+        await loadData();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
+
+  const filteredMembers = team.filter(member => 
+    member.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    member.email?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const stats = {
+    total: team.length,
+    active: team.filter(m => m.status === 'active').length,
+    admins: team.filter(m => m.role === 'admin').length,
+    pending: pendingInvites.length
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="loader-fancy animate-spin" />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Team Directory</h1>
-          <p className="page-subtitle">Connect with your workspace members.</p>
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="flex flex-col gap-8"
+      dir={dir}
+    >
+      {/* Header */}
+      <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 ${dir === 'rtl' ? 'md:flex-row-reverse' : ''}`}>
+        <div className={`${dir === 'rtl' ? 'text-right' : 'text-left'}`}>
+          <h1 className="text-3xl font-black bg-gradient-to-r from-slate-900 to-slate-700 dark:from-white dark:to-slate-300 bg-clip-text text-transparent">
+            {t('team')}
+          </h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1 font-medium">{t('teamDescription')}</p>
         </div>
+
         <button
-          className="btn-primary"
-          onClick={() => setShowForm(!showForm)}
-          id="add-member-btn"
+          onClick={() => setShowInviteModal(true)}
+          className="flex items-center gap-2 bg-gradient-to-r from-primary-600 to-primary-500 text-white px-6 py-3 rounded-2xl font-bold text-sm shadow-lg shadow-primary-500/25 hover:shadow-xl transition-all"
         >
-          <Plus size={16} />
-          Add Member
+          <UserPlus size={18} />
+          {t('inviteMember')}
         </button>
       </div>
 
-      {/* Add form */}
-      {showForm && (
-        <div className="card p-6 animate-scale-in">
-          <h3 className="font-bold text-slate-900 mb-4">Add Team Member</h3>
-          <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="form-label">Full Name</label>
-              <input className="form-input" placeholder="John Smith" value={name} onChange={e => setName(e.target.value)} required id="member-name-input" />
-            </div>
-            <div>
-              <label className="form-label">Email</label>
-              <input className="form-input" type="email" placeholder="john@company.com" value={email} onChange={e => setEmail(e.target.value)} required id="member-email-input" />
-            </div>
-            <div>
-              <label className="form-label">Role</label>
-              <select className="form-select" value={role} onChange={e => setRole(e.target.value)} id="member-role-select">
-                <option>Admin</option>
-                <option>Member</option>
-                <option>Viewer</option>
-              </select>
-            </div>
-            <div className="sm:col-span-3 flex gap-3 justify-end">
-              <button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>Cancel</button>
-              <button type="submit" className="btn-primary" disabled={saving} id="save-member-btn">
-                {saving ? 'Saving...' : 'Add Member'}
-              </button>
-            </div>
-          </form>
+      {/* Stats Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-white/80 dark:bg-[#1e293b]/80 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-black text-slate-400 uppercase">{t('totalMembers')}</p>
+            <Users size={16} className="text-primary-500" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">{stats.total}</p>
+        </div>
+        
+        <div className="bg-white/80 dark:bg-[#1e293b]/80 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-black text-slate-400 uppercase">{t('activeMembers')}</p>
+            <CheckCircle size={16} className="text-emerald-500" />
+          </div>
+          <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-2">{stats.active}</p>
+        </div>
+        
+        <div className="bg-white/80 dark:bg-[#1e293b]/80 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-black text-slate-400 uppercase">{t('admins')}</p>
+            <Crown size={16} className="text-amber-500" />
+          </div>
+          <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-2">{stats.admins}</p>
+        </div>
+        
+        <div className="bg-white/80 dark:bg-[#1e293b]/80 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-black text-slate-400 uppercase">{t('pendingInvites')}</p>
+            <Clock size={16} className="text-orange-500" />
+          </div>
+          <p className="text-2xl font-black text-orange-600 dark:text-orange-400 mt-2">{stats.pending}</p>
+        </div>
+      </div>
+
+      {/* Search */}
+      <div className="relative max-w-md">
+        <Search className={`absolute ${dir === 'rtl' ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-slate-400`} size={18} />
+        <input 
+          type="text"
+          placeholder={t('searchMembers')}
+          className={`w-full ${dir === 'rtl' ? 'pr-10 pl-4' : 'pl-10 pr-4'} py-2.5 bg-white/80 dark:bg-[#1e293b]/80 backdrop-blur-xl border border-white/30 dark:border-slate-700/50 rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none dark:text-white`}
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
+      </div>
+
+      {/* Team Members Grid */}
+      {filteredMembers.length === 0 ? (
+        <div className="text-center py-16 bg-white/80 dark:bg-[#1e293b]/80 backdrop-blur-xl rounded-3xl border border-white/30 dark:border-slate-700/50">
+          <Users size={48} className="mx-auto text-slate-300 dark:text-slate-600 mb-4" />
+          <p className="text-slate-500 dark:text-slate-400 font-medium">{t('noMembersFound')}</p>
+          <button
+            onClick={() => setShowInviteModal(true)}
+            className="mt-4 text-primary-600 font-bold text-sm hover:underline"
+          >
+            {t('inviteFirstMember')}
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredMembers.map((member) => (
+            <TeamMemberCard
+              key={member.id}
+              member={member}
+              onRemove={() => handleRemoveMember(member.id)}
+              onRoleChange={loadData}
+            />
+          ))}
         </div>
       )}
 
-      {/* Member list */}
-      {loading ? (
-        <div className="flex items-center justify-center h-32 text-slate-400">Loading...</div>
-      ) : users.length === 0 ? (
-        <div className="card flex flex-col items-center justify-center py-20 text-slate-400">
-          <Users size={40} className="mb-3 opacity-30" />
-          <p className="font-medium">No team members yet</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-          {users.map(u => <MemberCard key={u.id} user={u} />)}
-        </div>
+      {/* Invite Modal */}
+      {showInviteModal && (
+        <InviteModal
+          onClose={() => setShowInviteModal(false)}
+          onSuccess={() => {
+            setShowInviteModal(false);
+            loadData();
+          }}
+        />
       )}
-    </div>
+    </motion.div>
   );
 }

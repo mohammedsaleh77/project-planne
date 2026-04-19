@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
-from .models import User, Project, Task, ActivityLog, Notification
+from .models import User, Project, Task, ActivityLog, Notification, TeamInvite
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -37,7 +37,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id', 'name', 'email', 'role', 'avatar']
+        fields = ['id', 'name', 'email', 'role', 'status', 'avatar']
         read_only_fields = ['id']
 
 
@@ -111,3 +111,49 @@ class NotificationSerializer(serializers.ModelSerializer):
         model = Notification
         fields = ['id', 'content', 'notification_type', 'is_read', 'entity_type', 'entity_id', 'created_at']
         read_only_fields = ['id', 'created_at']
+
+
+# ============== Team Management Serializers ==============
+
+class TeamMemberSerializer(serializers.ModelSerializer):
+    """Serializer for team members list"""
+    taskCount = serializers.SerializerMethodField()
+    completedTasks = serializers.SerializerMethodField()
+    projectsCount = serializers.SerializerMethodField()
+    joined_date = serializers.DateTimeField(source='date_joined', read_only=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'name', 'email', 'role', 'status', 'avatar', 
+                  'taskCount', 'completedTasks', 'projectsCount', 'joined_date']
+
+    def get_taskCount(self, obj):
+        return obj.assigned_tasks.count()
+
+    def get_completedTasks(self, obj):
+        return obj.assigned_tasks.filter(status='done').count()
+
+    def get_projectsCount(self, obj):
+        return obj.created_projects.count()
+
+
+class TeamInviteSerializer(serializers.ModelSerializer):
+    """Serializer for team invitations"""
+    invited_by_name = serializers.CharField(source='invited_by.name', read_only=True)
+
+    class Meta:
+        model = TeamInvite
+        fields = ['id', 'email', 'role', 'message', 'status', 'invited_by', 'invited_by_name', 'created_at']
+        read_only_fields = ['id', 'status', 'created_at']
+
+
+class SendInviteSerializer(serializers.Serializer):
+    """Serializer for sending invitation"""
+    email = serializers.EmailField()
+    role = serializers.CharField(default='member')
+    message = serializers.CharField(required=False, allow_blank=True)
+
+
+class UpdateMemberRoleSerializer(serializers.Serializer):
+    """Serializer for updating member role"""
+    role = serializers.CharField()

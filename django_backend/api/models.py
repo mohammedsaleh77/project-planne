@@ -8,6 +8,7 @@ class User(AbstractUser):
     email = models.EmailField(unique=True)
     role = models.CharField(max_length=50, default='Member')
     avatar = models.CharField(max_length=255, null=True, blank=True)
+    status = models.CharField(max_length=50, default='active')  # <-- أضف هذا السطر
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username', 'name']
@@ -86,3 +87,17 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"[{self.notification_type}] {self.content[:50]}"
+# أضف هذا الكود في نهاية ملف models.py، قبل الإغلاق
+
+class TeamInvite(models.Model):
+    """Model for team invitations"""
+    id = models.CharField(max_length=100, primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField()
+    role = models.CharField(max_length=50, default='member')
+    message = models.TextField(null=True, blank=True)
+    status = models.CharField(max_length=50, default='pending')  # pending, accepted, rejected
+    invited_by = models.ForeignKey('api.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='sent_invites')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Invite to {self.email} ({self.status})"

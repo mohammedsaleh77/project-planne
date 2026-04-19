@@ -11,16 +11,17 @@ import Team from './pages/Team';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ThemeProvider, useTheme } from './context/ThemeContext'; // أضفنا useTheme
+import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 
 function AuthenticatedApp() {
   const { token } = useAuth();
-  const { isDark } = useTheme(); // جلب حالة الوضع الداكن
+  const { isDark } = useTheme();
+  const { dir } = useLanguage();
   
-  // 1. واجهة تسجيل الدخول والاشتراك (بدون Sidebar)
   if (!token) {
     return (
-      <div className={isDark ? 'dark' : ''}>
+      <div className={isDark ? 'dark' : ''} dir={dir}>
         <div className="min-h-screen bg-slate-100 dark:bg-[#0f172a]">
           <Routes>
             <Route path="/login" element={<Login />} />
@@ -32,9 +33,8 @@ function AuthenticatedApp() {
     );
   }
 
-  // 2. واجهة التطبيق الرئيسية (مع Sidebar والتصميم المطور)
   return (
-    <div className={isDark ? 'dark' : ''}>
+    <div className={isDark ? 'dark' : ''} dir={dir}>
       <div className="flex min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 transition-colors duration-300">
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0">
@@ -58,15 +58,16 @@ function AuthenticatedApp() {
   );
 }
 
-// المكون الرئيسي النهائي
 export default function App() {
   return (
-    <ThemeProvider>
-      <BrowserRouter>
-        <AuthProvider>
-          <AuthenticatedApp />
-        </AuthProvider>
-      </BrowserRouter>
-    </ThemeProvider>
+    <LanguageProvider>
+      <ThemeProvider>
+        <BrowserRouter>
+          <AuthProvider>
+            <AuthenticatedApp />
+          </AuthProvider>
+        </BrowserRouter>
+      </ThemeProvider>
+    </LanguageProvider>
   );
 }

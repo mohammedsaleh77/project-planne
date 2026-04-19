@@ -10,6 +10,8 @@ const PRIORITY_COLORS = {
   HIGH: '#ef4444',
   CRITICAL: '#dc2626',
 };
+// مثال لتحسين DonutChart.jsx - أضف ألواناً متدرجة
+const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'];
 
 export default function PriorityBarChart({ data }) {
   if (!data || data.length === 0) return (

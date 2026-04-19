@@ -10,7 +10,8 @@ const STATUS_COLORS = {
   REVIEW: '#f59e0b',
   DONE: '#22c55e',
 };
-
+// مثال لتحسين DonutChart.jsx - أضف ألواناً متدرجة
+const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'];
 const STATUS_LABELS = {
   todo: 'TODO',
   in_progress: 'IN PROGRESS',

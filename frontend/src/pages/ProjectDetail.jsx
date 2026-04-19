@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, Calendar, Users, Target } from 'lucide-react';
 import { api } from '../api/client';
+import { useLanguage } from '../context/LanguageContext';
 import KanbanBoard from '../components/KanbanBoard';
 import Modal from '../components/Modal';
+import { motion } from 'framer-motion';
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { t, dir } = useLanguage();
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -40,65 +43,107 @@ export default function ProjectDetail() {
     }
   };
 
-  if (loading) return <div className="flex items-center justify-center h-64 text-slate-400">Loading...</div>;
-  if (!project) return <div className="text-center py-20 text-slate-400">Project not found.</div>;
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="loader-fancy animate-spin" />
+      </div>
+    );
+  }
+  
+  if (!project) return (
+    <div className="text-center py-20 text-slate-400">{t('loading')}</div>
+  );
+
+  const progress = project.progress ?? 0;
 
   return (
-    <>
-      <div className="flex flex-col gap-6 animate-fade-in">
-        {/* Header */}
-        <div className="flex items-start justify-between">
-          <div className="flex items-start gap-4">
-            <button
-              className="icon-btn mt-1"
-              onClick={() => navigate('/projects')}
-              id="back-to-projects-btn"
-            >
-              <ArrowLeft size={18} />
-            </button>
-            <div className="flex items-center gap-3">
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="flex flex-col gap-6"
+      dir={dir}
+    >
+      {/* Header */}
+      <div className={`flex flex-wrap items-start justify-between gap-4 ${dir === 'rtl' ? 'flex-row-reverse' : ''}`}>
+        <div className={`flex items-start gap-4 ${dir === 'rtl' ? 'flex-row-reverse' : ''}`}>
+          <button
+            className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
+            onClick={() => navigate('/projects')}
+          >
+            <ArrowLeft size={20} className="text-slate-500" />
+          </button>
+          
+          <div>
+            <div className={`flex items-center gap-3 ${dir === 'rtl' ? 'flex-row-reverse' : ''}`}>
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
-                style={{ backgroundColor: project.color || '#7c3aed' }}
+                className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold shadow-lg"
+                style={{ backgroundColor: project.color || '#6366f1' }}
               >
                 {project.name.slice(0, 1).toUpperCase()}
               </div>
               <div>
-                <h1 className="page-title">{project.name}</h1>
+                <h1 className="text-2xl font-black text-slate-900 dark:text-white">{project.name}</h1>
                 {project.description && (
-                  <p className="page-subtitle max-w-xl">{project.description}</p>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-xl">{project.description}</p>
                 )}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              className="btn-primary"
-              onClick={() => setShowModal(true)}
-              id="new-task-btn"
-            >
-              <Plus size={16} />
-              New Task
-            </button>
-            <button
-              className="icon-btn text-red-400 hover:text-red-600 hover:bg-red-50"
-              onClick={handleDelete}
-              id="delete-project-btn"
-              title="Delete project"
-            >
-              <Trash2 size={17} />
-            </button>
-          </div>
         </div>
-
-        {/* Kanban */}
-        <KanbanBoard
-          projectId={id}
-          tasks={tasks}
-          onRefresh={load}
-        />
+        
+        <div className="flex items-center gap-2">
+          <button
+            className="flex items-center gap-2 bg-gradient-to-r from-primary-600 to-primary-500 text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-lg shadow-primary-500/25 hover:scale-105 transition-all"
+            onClick={() => setShowModal(true)}
+          >
+            <Plus size={16} />
+            {t('newTask')}
+          </button>
+          <button
+            className="p-2.5 rounded-xl text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all"
+            onClick={handleDelete}
+            title={t('delete')}
+          >
+            <Trash2 size={18} />
+          </button>
+        </div>
       </div>
 
+      {/* Project Stats */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white/80 dark:bg-[#1e293b]/70 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-slate-400 uppercase">{t('completionRate')}</span>
+            <Target size={16} className="text-primary-500" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">{progress}%</p>
+          <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full mt-2 overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-primary-500 to-primary-600" style={{ width: `${progress}%` }} />
+          </div>
+        </div>
+        
+        <div className="bg-white/80 dark:bg-[#1e293b]/70 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-slate-400 uppercase">{t('totalTasks')}</span>
+            <Users size={16} className="text-purple-500" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">{tasks.length}</p>
+        </div>
+        
+        <div className="bg-white/80 dark:bg-[#1e293b]/70 backdrop-blur-xl rounded-2xl p-4 border border-white/30 dark:border-slate-700/50">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-slate-400 uppercase">Status</span>
+            <Calendar size={16} className="text-emerald-500" />
+          </div>
+          <p className="text-lg font-black text-slate-900 dark:text-white mt-2">{project.status || 'Active'}</p>
+        </div>
+      </div>
+
+      {/* Kanban Board */}
+      <KanbanBoard projectId={id} tasks={tasks} onRefresh={load} />
+
+      {/* Modal */}
       {showModal && (
         <Modal
           type="task"
@@ -107,6 +152,6 @@ export default function ProjectDetail() {
           onSave={() => { setShowModal(false); load(); }}
         />
       )}
-    </>
+    </motion.div>
   );
 }

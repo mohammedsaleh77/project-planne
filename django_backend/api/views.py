@@ -432,3 +432,182 @@ class AISavePlanView(views.APIView):
             'projectId': project.id,
             'message': 'Project generated successfully'
         }, status=status.HTTP_201_CREATED)
+# أضف هذا الكود في نهاية ملف views.py
+
+from django.core.mail import send_mail
+from django.conf import settings
+from .models import TeamInvite
+from .serializers import TeamMemberSerializer, TeamInviteSerializer, SendInviteSerializer, UpdateMemberRoleSerializer
+
+# ============== Team Management Views ==============
+
+class TeamMembersView(views.APIView):
+    """Get all team members"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        users = User.objects.all().order_by('name')
+        serializer = TeamMemberSerializer(users, many=True)
+        return Response(serializer.data)
+
+
+class PendingInvitesView(views.APIView):
+    """Get pending team invitations"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        invites = TeamInvite.objects.filter(status='pending').order_by('-created_at')
+        serializer = TeamInviteSerializer(invites, many=True)
+        return Response(serializer.data)
+
+
+class SendInviteView(views.APIView):
+    """Send a team invitation email"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = SendInviteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        email = serializer.validated_data['email']
+        role = serializer.validated_data['role']
+        message = serializer.validated_data.get('message', '')
+
+        # Check if user already exists
+        if User.objects.filter(email=email).exists():
+            return Response(
+                {'error': 'User with this email already exists'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Create invite record
+        invite = TeamInvite.objects.create(
+            email=email,
+            role=role,
+            message=message,
+            invited_by=request.user
+        )
+
+        # Send email
+        frontend_url = settings.FRONTEND_URL if hasattr(settings, 'FRONTEND_URL') else 'http://localhost:5173'
+        invite_link = f"{frontend_url}/register?invite={invite.id}"
+
+        try:
+            send_mail(
+                subject=f'Invitation to join Project Planner',
+                message=f"""
+                You have been invited to join Project Planner as {role}.
+                
+                Invitation from: {request.user.name} ({request.user.email})
+                
+                Message: {message if message else 'No additional message'}
+                
+                Click here to accept: {invite_link}
+                
+                If you didn't expect this invitation, please ignore this email.
+                """,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[email],
+                fail_silently=False,
+            )
+        except Exception as e:
+            logger.error(f"Failed to send email: {e}")
+            # Still return success but with warning
+            return Response({
+                'success': True,
+                'warning': 'Invite saved but email could not be sent',
+                'invite_id': invite.id
+            })
+
+        # Create notification for inviter
+        Notification.objects.create(
+            user=request.user,
+            content=f"Invitation sent to {email} as {role}",
+            notification_type="success"
+        )
+
+        return Response({
+            'success': True,
+            'message': 'Invitation sent successfully',
+            'invite_id': invite.id
+        })
+
+
+class CancelInviteView(views.APIView):
+    """Cancel a pending invitation"""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, invite_id):
+        try:
+            invite = TeamInvite.objects.get(id=invite_id, status='pending')
+            invite.delete()
+            return Response({'success': True})
+        except TeamInvite.DoesNotExist:
+            return Response({'error': 'Invite not found'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class ResendInviteView(views.APIView):
+    """Resend a pending invitation"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, invite_id):
+        try:
+            invite = TeamInvite.objects.get(id=invite_id, status='pending')
+        except TeamInvite.DoesNotExist:
+            return Response({'error': 'Invite not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        frontend_url = settings.FRONTEND_URL if hasattr(settings, 'FRONTEND_URL') else 'http://localhost:5173'
+        invite_link = f"{frontend_url}/register?invite={invite.id}"
+
+        try:
+            send_mail(
+                subject=f'Reminder: Invitation to join Project Planner',
+                message=f"""
+                You are invited to join Project Planner as {invite.role}.
+                
+                Click here to accept: {invite_link}
+                """,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[invite.email],
+                fail_silently=False,
+            )
+            return Response({'success': True})
+        except Exception as e:
+            logger.error(f"Failed to resend email: {e}")
+            return Response({'error': 'Failed to resend email'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class RemoveTeamMemberView(views.APIView):
+    """Remove a member from team"""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, member_id):
+        try:
+            # Prevent removing admin users
+            user_to_remove = User.objects.get(id=member_id)
+            if user_to_remove.role == 'admin':
+                return Response({'error': 'Cannot remove admin user'}, status=status.HTTP_403_FORBIDDEN)
+            
+            user_to_remove.delete()
+            return Response({'success': True})
+        except User.DoesNotExist:
+            return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class UpdateMemberRoleView(views.APIView):
+    """Update a member's role"""
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, member_id):
+        serializer = UpdateMemberRoleSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            user = User.objects.get(id=member_id)
+            user.role = serializer.validated_data['role']
+            user.save()
+            return Response({'success': True, 'role': user.role})
+        except User.DoesNotExist:
+            return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
