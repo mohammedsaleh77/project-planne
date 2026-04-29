@@ -13,11 +13,22 @@ import Register from './pages/Register';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import Settings from './pages/Settings';
+import WorkspaceSettings from './pages/WorkspaceSettings';
+import AcceptInvite from './pages/AcceptInvite';
+import { useState, useEffect } from 'react';
 
 function AuthenticatedApp() {
   const { token } = useAuth();
   const { isDark } = useTheme();
-  const { dir } = useLanguage();
+  const { dir, language } = useLanguage();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  
+  // تحديث اتجاه الصفحة عند تغيير اللغة
+  useEffect(() => {
+    document.documentElement.dir = dir;
+    document.documentElement.lang = language;
+  }, [dir, language]);
   
   if (!token) {
     return (
@@ -26,6 +37,7 @@ function AuthenticatedApp() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/invite/accept/:inviteId" element={<AcceptInvite />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </div>
@@ -33,13 +45,25 @@ function AuthenticatedApp() {
     );
   }
 
+  const sidebarWidth = sidebarCollapsed ? 'w-20' : 'w-72';
+
   return (
     <div className={isDark ? 'dark' : ''} dir={dir}>
-      <div className="flex min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 transition-colors duration-300">
-        <Sidebar />
-        <div className="flex-1 flex flex-col min-w-0">
-          <Header />
-          <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-8">
+      <div className="flex min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-[#0f172a] dark:to-[#0b1120]">
+        
+        {/* Sidebar - Position changes based on dir */}
+        <Sidebar onCollapseChange={setSidebarCollapsed} />
+        
+        {/* Main Content Area - Dynamic margin based on sidebar state and dir */}
+        <div className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ${
+          dir === 'rtl' 
+            ? (sidebarCollapsed ? 'mr-20' : 'mr-72')
+            : (sidebarCollapsed ? 'ml-20' : 'ml-72')
+        }`}>
+          
+          <Header sidebarCollapsed={sidebarCollapsed} />
+          
+          <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6">
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
@@ -49,7 +73,10 @@ function AuthenticatedApp() {
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/ai-planner" element={<AIPlanner />} />
               <Route path="/team" element={<Team />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/workspace-settings" element={<WorkspaceSettings />} />
+              <Route path="/invite/accept/:inviteId" element={<AcceptInvite />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </main>
         </div>
@@ -62,7 +89,7 @@ export default function App() {
   return (
     <LanguageProvider>
       <ThemeProvider>
-        <BrowserRouter>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AuthProvider>
             <AuthenticatedApp />
           </AuthProvider>

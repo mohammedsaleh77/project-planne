@@ -7,8 +7,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(os.path.join(BASE_DIR, '.env'), override=True)
-
+load_dotenv()
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 # SECURITY: Generate a random key if not set in environment
 SECRET_KEY = os.getenv('SECRET_KEY', secrets.token_urlsafe(50))
 

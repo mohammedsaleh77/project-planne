@@ -662,3 +662,304 @@ html {
     animation: none !important;
   }
 }
+/* ============================================ */
+/* تحسينات إضافية للواجهة الحديثة */
+/* ============================================ */
+
+/* Smooth scroll behavior */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Custom selection color */
+::selection {
+  background-color: rgba(99, 102, 241, 0.3);
+  color: #4f46e5;
+}
+
+/* Loading skeleton animation */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+.dark .skeleton {
+  background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
+  background-size: 200% 100%;
+}
+
+/* Glass card hover effect */
+.glass-card-hover {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.glass-card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.15);
+}
+
+/* Modern scrollbar for settings page */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 10px;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-track {
+  background: #1e293b;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+
+/* Input focus ring */
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  ring: 2px solid #6366f1;
+  ring-offset: 2px;
+}
+
+/* Button ripple effect */
+.btn-ripple {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-ripple::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  transform: translate(-50%, -50%);
+  transition: width 0.6s, height 0.6s;
+}
+
+.btn-ripple:active::after {
+  width: 300px;
+  height: 300px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .sidebar-collapsed {
+    transform: translateX(-100%);
+  }
+  
+  .sidebar-expanded {
+    transform: translateX(0);
+  }
+  
+  .main-content-expanded {
+    margin-left: 0 !important;
+  }
+}
+
+/* RTL specific adjustments */
+[dir="rtl"] .sidebar {
+  left: auto;
+  right: 0;
+}
+
+[dir="rtl"] .main-content {
+  margin-right: 280px;
+  margin-left: 0;
+}
+
+@media (max-width: 1024px) {
+  [dir="rtl"] .main-content {
+    margin-right: 0;
+  }
+}
+
+/* Print styles */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  
+  body {
+    background: white;
+    color: black;
+  }
+  
+  .glass-card, .fancy-card {
+    background: white !important;
+    backdrop-filter: none !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: none !important;
+  }
+}
+/* ============================================ */
+/* تحسينات التخطيط (Layout) */
+/* ============================================ */
+
+/* التأكد من أن المحتوى الرئيسي يأخذ المساحة المتبقية */
+.flex-1 {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+/* تحسين التمرير */
+.overflow-y-auto {
+  scrollbar-width: thin;
+}
+
+/* للشاشات الصغيرة */
+@media (max-width: 1024px) {
+  .ml-72 {
+    margin-left: 0 !important;
+  }
+  .ml-20 {
+    margin-left: 0 !important;
+  }
+}
+
+/* RTL Support */
+[dir="rtl"] .ml-72 {
+  margin-left: 0;
+  margin-right: 288px;
+}
+
+[dir="rtl"] .ml-20 {
+  margin-left: 0;
+  margin-right: 80px;
+}
+
+@media (max-width: 1024px) {
+  [dir="rtl"] .ml-72,
+  [dir="rtl"] .ml-20 {
+    margin-right: 0;
+  }
+}
+/* ============================================ */
+/* RTL Support - اللغة العربية */
+/* ============================================ */
+
+/* تنسيق النص للعربية */
+[dir="rtl"] {
+  text-align: right;
+}
+
+[dir="rtl"] .text-left {
+  text-align: right !important;
+}
+
+[dir="rtl"] .text-right {
+  text-align: left !important;
+}
+
+[dir="rtl"] .ml-auto {
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+[dir="rtl"] .mr-auto {
+  margin-right: 0 !important;
+  margin-left: auto !important;
+}
+
+[dir="rtl"] .space-x-2 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-x-reverse: 1;
+  margin-right: calc(0.5rem * var(--tw-space-x-reverse));
+  margin-left: calc(0.5rem * calc(1 - var(--tw-space-x-reverse)));
+}
+
+[dir="rtl"] .space-x-3 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-x-reverse: 1;
+  margin-right: calc(0.75rem * var(--tw-space-x-reverse));
+  margin-left: calc(0.75rem * calc(1 - var(--tw-space-x-reverse)));
+}
+
+[dir="rtl"] .space-x-4 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-x-reverse: 1;
+  margin-right: calc(1rem * var(--tw-space-x-reverse));
+  margin-left: calc(1rem * calc(1 - var(--tw-space-x-reverse)));
+}
+
+/* تنسيق الأيقونات في RTL */
+[dir="rtl"] svg {
+  transform: scaleX(1);
+}
+
+/* بعض الأيقونات تحتاج إلى عكس الاتجاه */
+[dir="rtl"] .chevron-icon,
+[dir="rtl"] .arrow-icon {
+  transform: scaleX(-1);
+}
+
+/* تنسيق القوائم المنسدلة */
+[dir="rtl"] .dropdown-menu {
+  right: 0;
+  left: auto;
+}
+
+/* تنسيق حقول الإدخال */
+[dir="rtl"] input,
+[dir="rtl"] textarea,
+[dir="rtl"] select {
+  text-align: right;
+}
+
+/* تنسيق الأزرار */
+[dir="rtl"] .flex-row-reverse {
+  flex-direction: row-reverse;
+}
+
+/* تنسيق شريط التمرير لـ RTL */
+[dir="rtl"] ::-webkit-scrollbar {
+  width: 8px;
+}
+
+[dir="rtl"] ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 10px;
+}
+
+[dir="rtl"] ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 10px;
+}
+/* ============================================ */
+/* إصلاح أيقونات الأسهم في RTL */
+/* ============================================ */
+
+/* إعادة تعيين أي تحويلات للأيقونات */
+[dir="rtl"] button svg,
+[dir="rtl"] .sidebar-icon {
+  transform: none !important;
+}
+
+/* التأكد من أن أيقونة السهم تظهر بشكل صحيح */
+[dir="rtl"] .chevron-icon,
+[dir="rtl"] button svg.chevron {
+  transform: scaleX(1) !important;
+}
+
+/* منع أي تحويلات تلقائية للأيقونات */
+svg {
+  transform: none !important;
+}

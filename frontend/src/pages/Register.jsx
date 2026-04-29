@@ -22,12 +22,12 @@ export default function Register() {
     setError('');
     
     if (password !== confirmPassword) {
-      setError('Passwords do not match');
+      setError(t('passwordsDoNotMatch'));
       return;
     }
     
     if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+      setError(t('passwordTooShort'));
       return;
     }
     
@@ -36,7 +36,7 @@ export default function Register() {
       await register(name, email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.message || 'Registration failed. Please try again.');
+      setError(err.message || t('error'));
     } finally {
       setIsLoading(false);
     }
@@ -72,7 +72,7 @@ export default function Register() {
               {t('register')}
             </h1>
             <p className="text-slate-500 dark:text-slate-400 mt-2 text-sm font-medium">
-              Create your account
+              {t('register')}
             </p>
           </div>
 
@@ -89,7 +89,7 @@ export default function Register() {
 
             <div className="space-y-2">
               <label className="text-xs font-black text-slate-400 uppercase tracking-wider ml-1">
-                Full Name
+                {t('fullName')}
               </label>
               <div className="relative">
                 <User className={`absolute ${dir === 'rtl' ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 text-slate-400`} size={18} />

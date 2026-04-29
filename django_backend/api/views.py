@@ -9,10 +9,12 @@ from rest_framework.response import Response
 from django.db.models import Count, Q
 from django.utils import timezone
 from datetime import timedelta
-from .models import User, Project, Task, ActivityLog, Notification
+from .models import User, Project, Task, ActivityLog, Notification, TeamInvite, ProjectMember, Workspace, WorkspaceMember
 from .serializers import (
     UserSerializer, ProjectSerializer, TaskSerializer,
-    ActivityLogSerializer, RegisterSerializer, NotificationSerializer
+    ActivityLogSerializer, RegisterSerializer, NotificationSerializer,
+    TeamMemberSerializer, TeamInviteSerializer, SendInviteSerializer,
+    UpdateMemberRoleSerializer, WorkspaceSerializer
 )
 
 logger = logging.getLogger(__name__)
@@ -23,16 +25,76 @@ class RegisterView(generics.CreateAPIView):
     permission_classes = (AllowAny,)
     serializer_class = RegisterSerializer
 
+    def perform_create(self, serializer):
+        user = serializer.save()
+        # Create a default personal workspace for the new user
+        workspace = Workspace.objects.create(
+            name=f"{user.name}'s Workspace",
+            description="Personal workspace created automatically.",
+            created_by=user
+        )
+        WorkspaceMember.objects.create(
+            workspace=workspace,
+            user=user,
+            role='owner'
+        )
+        logger.info(f"New user {user.email} registered with default workspace {workspace.id}")
+
+
+class WorkspaceViewSet(viewsets.ModelViewSet):
+    serializer_class = WorkspaceSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Workspace.objects.filter(members__user=self.request.user).distinct().order_by('-created_at')
+
+    def perform_create(self, serializer):
+        workspace = serializer.save(created_by=self.request.user)
+        WorkspaceMember.objects.create(
+            workspace=workspace,
+            user=self.request.user,
+            role='owner'
+        )
+        ActivityLog.objects.create(
+            user=self.request.user, action='created',
+            entity_type='workspace', entity_id=workspace.id, entity_name=workspace.name
+        )
+
+    @staticmethod
+    def _workspace_members_response(workspace):
+        """Return serialized member list for a workspace."""
+        members_data = []
+        for m in workspace.members.select_related('user').all():
+            members_data.append({
+                'id': m.user.id,
+                'name': m.user.name,
+                'email': m.user.email,
+                'avatar': m.user.avatar,
+                'role': m.role,
+                'status': m.user.status,
+                'joined_at': m.joined_at,
+            })
+        return members_data
+
+    def retrieve(self, request, *args, **kwargs):
+        """Return workspace details with members list."""
+        workspace = self.get_object()
+        data = WorkspaceSerializer(workspace, context={'request': request}).data
+        data['members_list'] = self._workspace_members_response(workspace)
+        return Response(data)
+
+
 
 class UserViewSet(viewsets.ModelViewSet):
-    """User management - restricted to authenticated users, read-only for non-admin."""
+    """User management - restricted to authenticated users."""
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """Return all users visible to the current user."""
-        return User.objects.all().order_by('name')
+        """Return users who share at least one workspace with the current user."""
+        workspaces = Workspace.objects.filter(members__user=self.request.user)
+        return User.objects.filter(workspace_memberships__workspace__in=workspaces).distinct().order_by('name')
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
@@ -40,13 +102,33 @@ class ProjectViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Project.objects.filter(created_by=self.request.user).order_by('-created_at')
+        workspace_id = self.request.query_params.get('workspaceId')
+        queryset = Project.objects.filter(
+            Q(workspace__members__user=self.request.user) | Q(created_by=self.request.user)
+        ).distinct()
+        
+        if workspace_id:
+            queryset = queryset.filter(workspace_id=workspace_id)
+            
+        return queryset.order_by('-created_at')
 
     def perform_create(self, serializer):
+        workspace_id = self.request.data.get('workspace')
+        workspace = None
+        if workspace_id:
+            try:
+                workspace = Workspace.objects.get(id=workspace_id, members__user=self.request.user)
+            except Workspace.DoesNotExist:
+                pass
+        
+        if not workspace:
+            # Fallback to user's first workspace if none provided
+            workspace = Workspace.objects.filter(members__user=self.request.user).first()
+
         colors = ['#7c3aed', '#16a34a', '#dc2626', '#2563eb', '#d97706', '#0891b2']
         color = self.request.data.get('color', random.choice(colors))
         icon = self.request.data.get('icon', 'layout-dashboard')
-        project = serializer.save(color=color, icon=icon, created_by=self.request.user)
+        project = serializer.save(workspace=workspace, color=color, icon=icon, created_by=self.request.user)
         ActivityLog.objects.create(
             user=self.request.user, action='created',
             entity_type='project', entity_id=project.id, entity_name=project.name
@@ -78,12 +160,24 @@ class TaskViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        user = self.request.user
+        # Get all projects accessible to this user (created by them or member of workspace)
+        accessible_projects = Project.objects.filter(
+            Q(workspace__members__user=user) | Q(created_by=user)
+        ).distinct()
+
         queryset = Task.objects.filter(
-            project__created_by=self.request.user
+            project__in=accessible_projects
         ).order_by('-created_at')
+
         project_id = self.request.query_params.get('projectId', None)
         if project_id is not None:
             queryset = queryset.filter(project_id=project_id)
+
+        workspace_id = self.request.query_params.get('workspaceId', None)
+        if workspace_id is not None:
+            queryset = queryset.filter(project__workspace_id=workspace_id)
+
         return queryset
 
     def perform_create(self, serializer):
@@ -138,18 +232,30 @@ class TaskViewSet(viewsets.ModelViewSet):
 class DashboardAnalyticsView(views.APIView):
     permission_classes = [IsAuthenticated]
 
+    def _get_user_projects(self, user, workspace_id=None):
+        """Get projects accessible to user, optionally filtered by workspace."""
+        projects = Project.objects.filter(
+            Q(workspace__members__user=user) | Q(created_by=user)
+        ).distinct()
+        if workspace_id:
+            projects = projects.filter(workspace_id=workspace_id)
+        return projects
+
     def get(self, request):
         user = request.user
-        total_projects = Project.objects.filter(created_by=user).count()
-        completed_tasks = Task.objects.filter(project__created_by=user, status='done').count()
-        active_tasks = Task.objects.filter(project__created_by=user).exclude(status='done').count()
-        overdue_tasks = Task.objects.filter(
-            project__created_by=user
-        ).exclude(status='done').filter(due_date__lt=timezone.now()).count()
+        workspace_id = request.query_params.get('workspaceId')
 
-        projects = Project.objects.filter(created_by=user).order_by('-created_at')[:5]
+        projects = self._get_user_projects(user, workspace_id)
+        tasks = Task.objects.filter(project__in=projects)
+
+        total_projects = projects.count()
+        completed_tasks = tasks.filter(status='done').count()
+        active_tasks = tasks.exclude(status='done').count()
+        overdue_tasks = tasks.exclude(status='done').filter(due_date__lt=timezone.now()).count()
+
+        top_projects = projects.order_by('-created_at')[:5]
         projects_data = []
-        for p in projects:
+        for p in top_projects:
             p_total = p.tasks.count()
             p_done = p.tasks.filter(status='done').count()
             progress = round((p_done / p_total) * 100) if p_total > 0 else 0
@@ -160,11 +266,16 @@ class DashboardAnalyticsView(views.APIView):
                 'progress': progress
             })
 
-        recent_activity = ActivityLog.objects.filter(user=user).order_by('-created_at')[:10]
+        project_ids = [str(p.id) for p in projects]
+        recent_activity = ActivityLog.objects.filter(
+            Q(project_id__in=project_ids) | Q(user=user)
+        ).select_related('user').order_by('-created_at')[:5]
+
         recent_activity_data = [
             {
                 'id': log.id,
                 'user_name': log.user.name if log.user else 'System',
+                'user_avatar': getattr(log.user, 'avatar', None),
                 'action': log.action,
                 'entity_type': log.entity_type,
                 'entity_name': log.entity_name,
@@ -174,11 +285,11 @@ class DashboardAnalyticsView(views.APIView):
         ]
 
         return Response({
-            'totalProjects': total_projects,
-            'activeTasks': active_tasks,
+            'activeProjects': total_projects,
+            'pendingTasks': active_tasks,
             'completedTasks': completed_tasks,
             'overdueTasks': overdue_tasks,
-            'projects': projects_data,
+            'topProjects': projects_data,
             'recentActivity': recent_activity_data
         })
 
@@ -188,12 +299,20 @@ class WorkspaceAnalyticsView(views.APIView):
 
     def get(self, request):
         user = request.user
-        tasks = Task.objects.filter(project__created_by=user)
+        workspace_id = request.query_params.get('workspaceId')
+
+        projects = Project.objects.filter(
+            Q(workspace__members__user=user) | Q(created_by=user)
+        ).distinct()
+        if workspace_id:
+            projects = projects.filter(workspace_id=workspace_id)
+
+        tasks = Task.objects.filter(project__in=projects)
 
         total_tasks = tasks.count()
         completed_tasks = tasks.filter(status='done').count()
         overall_progress = round((completed_tasks / total_tasks * 100)) if total_tasks > 0 else 0
-        completed_projects = Project.objects.filter(created_by=user, progress=100).count()
+        completed_projects = projects.filter(progress=100).count()
 
         status_dist = tasks.values('status').annotate(count=Count('id'))
         priority_dist = tasks.values('priority').annotate(count=Count('id'))
@@ -249,7 +368,7 @@ class AIPlanView(views.APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
 
         prompt = f"""
         Act as a professional Project Planner. Generate a detailed execution plan for the following project goals.
@@ -432,37 +551,52 @@ class AISavePlanView(views.APIView):
             'projectId': project.id,
             'message': 'Project generated successfully'
         }, status=status.HTTP_201_CREATED)
-# أضف هذا الكود في نهاية ملف views.py
 
-from django.core.mail import send_mail
-from django.conf import settings
-from .models import TeamInvite
-from .serializers import TeamMemberSerializer, TeamInviteSerializer, SendInviteSerializer, UpdateMemberRoleSerializer
 
-# ============== Team Management Views ==============
+# ============== Team Management Views (Project-based) ==============
 
 class TeamMembersView(views.APIView):
-    """Get all team members"""
+    """Get all unique team members from all projects owned by the user"""
     permission_classes = [IsAuthenticated]
-
+    
     def get(self, request):
-        users = User.objects.all().order_by('name')
-        serializer = TeamMemberSerializer(users, many=True)
-        return Response(serializer.data)
+        # Get all projects created by the user
+        owned_projects = Project.objects.filter(created_by=request.user)
+        
+        # Get all members in those projects
+        members = ProjectMember.objects.filter(project__in=owned_projects).select_related('user')
+        
+        # Create a unique list of users with their roles
+        unique_members = {}
+        for m in members:
+            if m.user.id not in unique_members:
+                unique_members[m.user.id] = {
+                    'id': m.user.id,
+                    'name': m.user.name,
+                    'email': m.user.email,
+                    'avatar': m.user.avatar,
+                    'role': m.role,
+                    'status': 'active'
+                }
+        
+        return Response(list(unique_members.values()))
 
 
 class PendingInvitesView(views.APIView):
-    """Get pending team invitations"""
+    """Get pending invitations for projects the user owns or manages"""
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        invites = TeamInvite.objects.filter(status='pending').order_by('-created_at')
+        invites = TeamInvite.objects.filter(
+            status='pending',
+            project__created_by=request.user
+        ).order_by('-created_at')
         serializer = TeamInviteSerializer(invites, many=True)
         return Response(serializer.data)
 
 
 class SendInviteView(views.APIView):
-    """Send a team invitation email"""
+    """Send a team invitation email for a specific project"""
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -473,31 +607,46 @@ class SendInviteView(views.APIView):
         email = serializer.validated_data['email']
         role = serializer.validated_data['role']
         message = serializer.validated_data.get('message', '')
+        project_id = serializer.validated_data.get('project_id')
+
+        if not project_id:
+            return Response({'error': 'project_id is required'}, status=400)
+
+        try:
+            project = Project.objects.get(id=project_id)
+        except Project.DoesNotExist:
+            return Response({'error': 'Project not found'}, status=404)
+
+        # Only project creator or admins can invite
+        if project.created_by != request.user:
+            is_admin = project.members.filter(user=request.user, role='admin').exists()
+            if not is_admin:
+                return Response({'error': 'You are not authorized to invite members to this project'}, status=403)
 
         # Check if user already exists
         if User.objects.filter(email=email).exists():
-            return Response(
-                {'error': 'User with this email already exists'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            user = User.objects.get(email=email)
+            if ProjectMember.objects.filter(project=project, user=user).exists():
+                return Response({'error': 'User is already a member of this project'}, status=400)
 
         # Create invite record
         invite = TeamInvite.objects.create(
             email=email,
             role=role,
             message=message,
-            invited_by=request.user
+            invited_by=request.user,
+            project=project
         )
 
         # Send email
-        frontend_url = settings.FRONTEND_URL if hasattr(settings, 'FRONTEND_URL') else 'http://localhost:5173'
-        invite_link = f"{frontend_url}/register?invite={invite.id}"
+        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+        invite_link = f"{frontend_url}/accept-invite/{invite.id}"
 
         try:
             send_mail(
-                subject=f'Invitation to join Project Planner',
+                subject=f'Invitation to join project "{project.name}" on Project Planner',
                 message=f"""
-                You have been invited to join Project Planner as {role}.
+                You have been invited to join the project "{project.name}" as {role}.
                 
                 Invitation from: {request.user.name} ({request.user.email})
                 
@@ -513,17 +662,15 @@ class SendInviteView(views.APIView):
             )
         except Exception as e:
             logger.error(f"Failed to send email: {e}")
-            # Still return success but with warning
             return Response({
                 'success': True,
                 'warning': 'Invite saved but email could not be sent',
                 'invite_id': invite.id
             })
 
-        # Create notification for inviter
         Notification.objects.create(
             user=request.user,
-            content=f"Invitation sent to {email} as {role}",
+            content=f"Invitation sent to {email} for project '{project.name}'",
             notification_type="success"
         )
 
@@ -541,10 +688,15 @@ class CancelInviteView(views.APIView):
     def delete(self, request, invite_id):
         try:
             invite = TeamInvite.objects.get(id=invite_id, status='pending')
-            invite.delete()
-            return Response({'success': True})
         except TeamInvite.DoesNotExist:
-            return Response({'error': 'Invite not found'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'error': 'Invite not found'}, status=404)
+
+        # Check permission: only inviter or project creator can cancel
+        if invite.invited_by != request.user and invite.project.created_by != request.user:
+            return Response({'error': 'Permission denied'}, status=403)
+
+        invite.delete()
+        return Response({'success': True})
 
 
 class ResendInviteView(views.APIView):
@@ -555,16 +707,19 @@ class ResendInviteView(views.APIView):
         try:
             invite = TeamInvite.objects.get(id=invite_id, status='pending')
         except TeamInvite.DoesNotExist:
-            return Response({'error': 'Invite not found'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'error': 'Invite not found'}, status=404)
 
-        frontend_url = settings.FRONTEND_URL if hasattr(settings, 'FRONTEND_URL') else 'http://localhost:5173'
-        invite_link = f"{frontend_url}/register?invite={invite.id}"
+        if invite.invited_by != request.user and invite.project.created_by != request.user:
+            return Response({'error': 'Permission denied'}, status=403)
+
+        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+        invite_link = f"{frontend_url}/accept-invite/{invite.id}"
 
         try:
             send_mail(
-                subject=f'Reminder: Invitation to join Project Planner',
+                subject=f'Reminder: Invitation to join project "{invite.project.name}"',
                 message=f"""
-                You are invited to join Project Planner as {invite.role}.
+                You are invited to join the project "{invite.project.name}" as {invite.role}.
                 
                 Click here to accept: {invite_link}
                 """,
@@ -575,39 +730,352 @@ class ResendInviteView(views.APIView):
             return Response({'success': True})
         except Exception as e:
             logger.error(f"Failed to resend email: {e}")
-            return Response({'error': 'Failed to resend email'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response({'error': 'Failed to resend email'}, status=500)
 
 
 class RemoveTeamMemberView(views.APIView):
-    """Remove a member from team"""
+    """Remove a member from a workspace"""
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, member_id):
+        workspace_id = request.query_params.get('workspaceId')
+        if not workspace_id:
+            return Response({'error': 'workspaceId is required'}, status=400)
         try:
-            # Prevent removing admin users
-            user_to_remove = User.objects.get(id=member_id)
-            if user_to_remove.role == 'admin':
-                return Response({'error': 'Cannot remove admin user'}, status=status.HTTP_403_FORBIDDEN)
-            
-            user_to_remove.delete()
+            workspace = Workspace.objects.get(id=workspace_id, members__user=request.user)
+        except Workspace.DoesNotExist:
+            return Response({'error': 'Workspace not found or access denied'}, status=404)
+        # Only owner/admin can remove
+        my_role = WorkspaceMember.objects.filter(workspace=workspace, user=request.user).values_list('role', flat=True).first()
+        if my_role not in ['owner', 'admin']:
+            return Response({'error': 'Only owners and admins can remove members'}, status=403)
+        try:
+            member = WorkspaceMember.objects.get(workspace=workspace, user_id=member_id)
+            if member.role == 'owner':
+                return Response({'error': 'Cannot remove the workspace owner'}, status=400)
+            member.delete()
             return Response({'success': True})
-        except User.DoesNotExist:
-            return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
+        except WorkspaceMember.DoesNotExist:
+            return Response({'error': 'Member not found'}, status=404)
 
 
 class UpdateMemberRoleView(views.APIView):
-    """Update a member's role"""
+    """Update a workspace member's role"""
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, member_id):
+        workspace_id = request.query_params.get('workspaceId')
+        new_role = request.data.get('role')
+        if not workspace_id:
+            return Response({'error': 'workspaceId is required'}, status=400)
+        if new_role not in ['admin', 'member']:
+            return Response({'error': 'Role must be admin or member'}, status=400)
+        try:
+            workspace = Workspace.objects.get(id=workspace_id, members__user=request.user)
+        except Workspace.DoesNotExist:
+            return Response({'error': 'Workspace not found or access denied'}, status=404)
+        my_role = WorkspaceMember.objects.filter(workspace=workspace, user=request.user).values_list('role', flat=True).first()
+        if my_role != 'owner':
+            return Response({'error': 'Only the owner can change roles'}, status=403)
+        try:
+            member = WorkspaceMember.objects.get(workspace=workspace, user_id=member_id)
+            if member.role == 'owner':
+                return Response({'error': 'Cannot change the owner role'}, status=400)
+            member.role = new_role
+            member.save()
+            return Response({'success': True, 'role': member.role})
+        except WorkspaceMember.DoesNotExist:
+            return Response({'error': 'Member not found'}, status=404)
+
+
+
+# ============== Profile & Settings Views ==============
+
+class CurrentUserView(views.APIView):
+    """Get current user data"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        serializer = UserSerializer(request.user)
+        return Response(serializer.data)
+
+
+class UpdateProfileView(views.APIView):
+    """Update user profile (name, email, bio)"""
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request):
+        user = request.user
+        data = request.data
+        
+        if 'name' in data:
+            user.name = data['name']
+        if 'email' in data:
+            user.email = data['email']
+        if 'bio' in data:
+            user.bio = data['bio']
+        
+        user.save()
+        
+        serializer = UserSerializer(user)
+        return Response(serializer.data)
+
+
+class ChangePasswordView(views.APIView):
+    """Change user password"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        current_password = request.data.get('current_password')
+        new_password = request.data.get('new_password')
+        
+        if not user.check_password(current_password):
+            return Response(
+                {'error': 'Current password is incorrect'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        if len(new_password) < 6:
+            return Response(
+                {'error': 'Password must be at least 6 characters'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        user.set_password(new_password)
+        user.save()
+        
+        return Response({'success': True, 'message': 'Password updated successfully'})
+
+
+class UpdateAvatarView(views.APIView):
+    """Update user avatar"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        avatar_file = request.FILES.get('avatar')
+        
+        if not avatar_file:
+            return Response({'error': 'No file provided'}, status=400)
+        
+        allowed_types = ['image/jpeg', 'image/png', 'image/jpg', 'image/gif', 'image/webp']
+        if avatar_file.content_type not in allowed_types:
+            return Response({'error': 'Invalid file type'}, status=400)
+        
+        if avatar_file.size > 5 * 1024 * 1024:
+            return Response({'error': 'File too large. Max size is 5MB'}, status=400)
+        
+        import base64
+        avatar_data = base64.b64encode(avatar_file.read()).decode('utf-8')
+        user.avatar = f"data:{avatar_file.content_type};base64,{avatar_data}"
+        user.save()
+        
+        return Response({'success': True, 'avatar': user.avatar})
+
+
+# ============== Project Member Views ==============
+
+class ProjectMembersView(views.APIView):
+    """Get members of a specific project"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, project_id):
+        try:
+            project = Project.objects.get(id=project_id)
+        except Project.DoesNotExist:
+            return Response({'error': 'Project not found'}, status=404)
+        
+        is_creator = project.created_by == request.user
+        is_member = project.members.filter(user=request.user).exists()
+        
+        if not (is_creator or is_member):
+            return Response({'error': 'You are not a member of this project'}, status=403)
+        
+        members = project.members.select_related('user').all()
+        data = [{
+            'id': m.user.id,
+            'name': m.user.name,
+            'email': m.user.email,
+            'role': m.role,
+            'status': m.status,
+            'avatar': m.user.avatar,
+            'joined_at': m.joined_at,
+            'taskCount': m.user.assigned_tasks.filter(project=project).count(),
+            'completedTasks': m.user.assigned_tasks.filter(project=project, status='done').count()
+        } for m in members]
+        
+        if project.created_by and not any(m['id'] == project.created_by.id for m in data):
+            data.insert(0, {
+                'id': project.created_by.id,
+                'name': project.created_by.name,
+                'email': project.created_by.email,
+                'role': 'owner',
+                'status': 'active',
+                'avatar': project.created_by.avatar,
+                'joined_at': project.created_at,
+                'taskCount': project.created_by.assigned_tasks.filter(project=project).count(),
+                'completedTasks': project.created_by.assigned_tasks.filter(project=project, status='done').count()
+            })
+        
+        return Response(data)
+
+
+class AddProjectMemberView(views.APIView):
+    """Add a user to project (usually after accepting invite)"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, project_id):
+        try:
+            project = Project.objects.get(id=project_id)
+        except Project.DoesNotExist:
+            return Response({'error': 'Project not found'}, status=404)
+        
+        if project.created_by != request.user:
+            is_admin = project.members.filter(user=request.user, role='admin').exists()
+            if not is_admin:
+                return Response({'error': 'Permission denied'}, status=403)
+        
+        user_id = request.data.get('user_id')
+        role = request.data.get('role', 'member')
+        
+        try:
+            user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            return Response({'error': 'User not found'}, status=404)
+        
+        member, created = ProjectMember.objects.get_or_create(
+            project=project, user=user,
+            defaults={'role': role}
+        )
+        if not created:
+            return Response({'message': 'User already in project'}, status=200)
+        
+        Notification.objects.create(
+            user=user,
+            content=f"You have been added to project '{project.name}' as {role}",
+            notification_type="success",
+            entity_type="project",
+            entity_id=project.id
+        )
+        
+        return Response({'success': True, 'member': {'id': user.id, 'name': user.name, 'role': role}})
+
+
+class RemoveProjectMemberView(views.APIView):
+    """Remove a member from project"""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, project_id, user_id):
+        try:
+            project = Project.objects.get(id=project_id)
+        except Project.DoesNotExist:
+            return Response({'error': 'Project not found'}, status=404)
+        
+        if project.created_by != request.user:
+            is_admin = project.members.filter(user=request.user, role='admin').exists()
+            if not is_admin:
+                return Response({'error': 'Permission denied'}, status=403)
+        
+        try:
+            member = ProjectMember.objects.get(project=project, user_id=user_id)
+            member.delete()
+            return Response({'success': True})
+        except ProjectMember.DoesNotExist:
+            return Response({'error': 'Member not found'}, status=404)
+
+
+class UpdateProjectMemberRoleView(views.APIView):
+    """Update a member's role in project"""
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, project_id, user_id):
         serializer = UpdateMemberRoleSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
+            return Response(serializer.errors, status=400)
+        
         try:
-            user = User.objects.get(id=member_id)
-            user.role = serializer.validated_data['role']
-            user.save()
-            return Response({'success': True, 'role': user.role})
-        except User.DoesNotExist:
-            return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
+            project = Project.objects.get(id=project_id)
+        except Project.DoesNotExist:
+            return Response({'error': 'Project not found'}, status=404)
+        
+        if project.created_by != request.user:
+            return Response({'error': 'Only project creator can change roles'}, status=403)
+        
+        try:
+            member = ProjectMember.objects.get(project=project, user_id=user_id)
+            member.role = serializer.validated_data['role']
+            member.save()
+            return Response({'success': True, 'role': member.role})
+        except ProjectMember.DoesNotExist:
+            return Response({'error': 'Member not found'}, status=404)
+
+
+class AcceptInviteView(views.APIView):
+    """Accept invitation and add user to project and workspace"""
+    permission_classes = [AllowAny]
+
+    def get(self, request, invite_id):
+        try:
+            invite = TeamInvite.objects.get(id=invite_id, status='pending')
+        except TeamInvite.DoesNotExist:
+            return Response({'error': 'Invalid or expired invite'}, status=404)
+
+        # Get or create the invited user
+        user, user_created = User.objects.get_or_create(
+            email=invite.email,
+            defaults={'username': invite.email, 'name': invite.email.split('@')[0]}
+        )
+
+        # If user is brand new, create a personal workspace for them too
+        if user_created:
+            personal_ws = Workspace.objects.create(
+                name=f"{user.name}'s Workspace",
+                description="Personal workspace created automatically.",
+                created_by=user
+            )
+            WorkspaceMember.objects.create(
+                workspace=personal_ws,
+                user=user,
+                role='owner'
+            )
+
+        # Add to project
+        project = invite.project
+        if project:
+            ProjectMember.objects.get_or_create(
+                project=project,
+                user=user,
+                defaults={'role': invite.role}
+            )
+
+        # Add to workspace (either from invite or from project's workspace)
+        workspace = invite.workspace or (project.workspace if project else None)
+        if workspace:
+            WorkspaceMember.objects.get_or_create(
+                workspace=workspace,
+                user=user,
+                defaults={'role': invite.role}
+            )
+            logger.info(f"User {user.email} added to workspace {workspace.name}")
+
+        invite.status = 'accepted'
+        invite.save()
+
+        Notification.objects.create(
+            user=invite.invited_by,
+            content=f"{user.name} accepted the invitation to join {project.name if project else 'the workspace'}",
+            notification_type="success",
+            entity_type="project",
+            entity_id=project.id if project else None
+        ) if invite.invited_by else None
+
+        from rest_framework_simplejwt.tokens import RefreshToken
+        refresh = RefreshToken.for_user(user)
+
+        return Response({
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
+            'user': {'id': user.id, 'name': user.name, 'email': user.email},
+            'redirect': f'/projects/{project.id}' if project else '/projects'
+        })

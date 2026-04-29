@@ -8,7 +8,9 @@ export const getAuthHeaders = () => {
 function logout() {
   localStorage.removeItem('token');
   localStorage.removeItem('refreshToken');
+  localStorage.removeItem('user');
   localStorage.removeItem('email');
+  localStorage.removeItem('activeWorkspace');
   window.location.href = '/login';
 }
 
@@ -76,11 +78,35 @@ async function request(path, options = {}, isRetry = false) {
   }
 }
 
+/** Helper: get the active workspace ID from localStorage */
+function getActiveWorkspaceId() {
+  try {
+    const ws = JSON.parse(localStorage.getItem('activeWorkspace'));
+    return ws?.id || null;
+  } catch {
+    return null;
+  }
+}
+
 export const api = {
-  // Projects
-  getProjects: () => request('/projects'),
+  // ============== Workspaces ==============
+  getWorkspaces: () => request('/workspaces'),
+  getWorkspace: (id) => request(`/workspaces/${id}`),
+  createWorkspace: (data) => request('/workspaces', { method: 'POST', body: data }),
+  updateWorkspace: (id, data) => request(`/workspaces/${id}`, { method: 'PATCH', body: data }),
+  deleteWorkspace: (id) => request(`/workspaces/${id}`, { method: 'DELETE' }),
+
+  // Projects (workspace-aware)
+  getProjects: (workspaceId) => {
+    const wsId = workspaceId || getActiveWorkspaceId();
+    const query = wsId ? `?workspaceId=${wsId}` : '';
+    return request(`/projects${query}`);
+  },
   getProject: (id) => request(`/projects/${id}`),
-  createProject: (data) => request('/projects', { method: 'POST', body: data }),
+  createProject: (data) => {
+    const wsId = data.workspace || getActiveWorkspaceId();
+    return request('/projects', { method: 'POST', body: { ...data, workspace: wsId } });
+  },
   updateProject: (id, data) => request(`/projects/${id}`, { method: 'PUT', body: data }),
   deleteProject: (id) => request(`/projects/${id}`, { method: 'DELETE' }),
 
@@ -100,20 +126,59 @@ export const api = {
   markAllNotificationsRead: () => request('/notifications/mark-read', { method: 'POST' }),
   markNotificationRead: (id) => request(`/notifications/${id}`, { method: 'PATCH', body: { is_read: true } }),
 
-  // Analytics
-  getDashboard: () => request('/analytics/dashboard'),
-  getWorkspaceAnalytics: () => request('/analytics/workspace'),
+  // Analytics (workspace-aware)
+  getDashboard: (workspaceId) => {
+    const wsId = workspaceId || getActiveWorkspaceId();
+    const query = wsId ? `?workspaceId=${wsId}` : '';
+    return request(`/analytics/dashboard${query}`);
+  },
+  getWorkspaceAnalytics: (workspaceId) => {
+    const wsId = workspaceId || getActiveWorkspaceId();
+    const query = wsId ? `?workspaceId=${wsId}` : '';
+    return request(`/analytics/workspace${query}`);
+  },
 
   // AI
   generatePlan: (data) => request('/ai/plan', { method: 'POST', body: data }),
   savePlan: (data) => request('/ai/save-plan', { method: 'POST', body: data }),
 
-  // ============== Team Management ==============
+  // ============== Team Management (General) ==============
   getTeamMembers: () => request('/team/members'),
   getPendingInvites: () => request('/team/invites'),
   sendInvite: (data) => request('/team/invite', { method: 'POST', body: data }),
   cancelInvite: (inviteId) => request(`/team/invite/${inviteId}`, { method: 'DELETE' }),
   resendInvite: (inviteId) => request(`/team/invite/${inviteId}/resend`, { method: 'POST' }),
-  removeTeamMember: (memberId) => request(`/team/members/${memberId}`, { method: 'DELETE' }),
-  updateMemberRole: (memberId, role) => request(`/team/members/${memberId}/role`, { method: 'PATCH', body: { role } }),
+  removeTeamMember: (memberId, workspaceId) => request(`/team/members/${memberId}${workspaceId ? `?workspaceId=${workspaceId}` : ''}`, { method: 'DELETE' }),
+  updateMemberRole: (memberId, role, workspaceId) => request(`/team/members/${memberId}/role${workspaceId ? `?workspaceId=${workspaceId}` : ''}`, { method: 'PATCH', body: { role } }),
+
+  // ============== Project Member APIs ==============
+  getProjectMembers: (projectId) => request(`/projects/${projectId}/members`),
+  addProjectMember: (projectId, userId, role) => request(`/projects/${projectId}/members/add`, { method: 'POST', body: { user_id: userId, role } }),
+  removeProjectMember: (projectId, userId) => request(`/projects/${projectId}/members/${userId}`, { method: 'DELETE' }),
+  updateProjectMemberRole: (projectId, userId, role) => request(`/projects/${projectId}/members/${userId}/role`, { method: 'PATCH', body: { role } }),
+  acceptInvite: (inviteId) => request(`/invite/accept/${inviteId}`),
+
+  // ============== Profile & Settings APIs ==============
+  getCurrentUser: () => request('/users/me'),
+  updateProfile: (data) => request('/users/profile', { method: 'PUT', body: data }),
+  updatePassword: (data) => request('/users/change-password', { method: 'POST', body: data }),
+  updateAvatar: (file) => {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    
+    const token = localStorage.getItem('token');
+    return fetch(`${BASE_URL}/users/avatar`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      },
+      body: formData
+    }).then(async res => {
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({ error: 'Failed to update avatar' }));
+        throw new Error(error.error || error.message || 'Failed to update avatar');
+      }
+      return res.json();
+    });
+  },
 };

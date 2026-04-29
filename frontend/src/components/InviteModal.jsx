@@ -1,17 +1,34 @@
-import { useState } from 'react';
-import { X, Mail, Send, UserPlus, AlertCircle, CheckCircle } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, Mail, Send, UserPlus, AlertCircle, CheckCircle, FolderKanban } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
 
-export default function InviteModal({ onClose, onSuccess }) {
+export default function InviteModal({ onClose, onSuccess, projectId: initialProjectId }) {
   const { t, dir } = useLanguage();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('member');
   const [message, setMessage] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState(initialProjectId || '');
+  const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    if (!initialProjectId) {
+      const fetchProjects = async () => {
+        try {
+          const data = await api.getProjects();
+          setProjects(data);
+          if (data.length > 0) setSelectedProjectId(data[0].id);
+        } catch (err) {
+          console.error('Failed to load projects:', err);
+        }
+      };
+      fetchProjects();
+    }
+  }, [initialProjectId]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -25,12 +42,22 @@ export default function InviteModal({ onClose, onSuccess }) {
       setError(t('invalidEmail'));
       return;
     }
+
+    if (!selectedProjectId) {
+      setError(t('projectRequired') || 'Project is required');
+      return;
+    }
     
     setLoading(true);
     setError('');
     
     try {
-      await api.sendInvite({ email, role, message });
+      await api.sendInvite({ 
+        email, 
+        role, 
+        message, 
+        project_id: selectedProjectId 
+      });
       setSuccess(true);
       setTimeout(() => {
         onSuccess?.();
@@ -44,7 +71,6 @@ export default function InviteModal({ onClose, onSuccess }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Overlay */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -53,7 +79,6 @@ export default function InviteModal({ onClose, onSuccess }) {
         onClick={onClose}
       />
       
-      {/* Modal */}
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -61,7 +86,6 @@ export default function InviteModal({ onClose, onSuccess }) {
         className="relative w-full max-w-md bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/30 dark:border-slate-700/50 overflow-hidden"
         dir={dir}
       >
-        {/* Header */}
         <div className={`flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800 ${dir === 'rtl' ? 'flex-row-reverse' : ''}`}>
           <div className="flex items-center gap-3">
             <div className="p-2 bg-primary-100 dark:bg-primary-500/20 rounded-xl">
@@ -69,15 +93,11 @@ export default function InviteModal({ onClose, onSuccess }) {
             </div>
             <h2 className="text-lg font-black text-slate-900 dark:text-white">{t('inviteTeamMember')}</h2>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
+          <button onClick={onClose} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
             <X size={18} className="text-slate-400" />
           </button>
         </div>
 
-        {/* Success State */}
         {success ? (
           <div className="p-8 text-center">
             <div className="w-16 h-16 mx-auto bg-emerald-100 dark:bg-emerald-500/20 rounded-full flex items-center justify-center mb-4">
@@ -89,8 +109,28 @@ export default function InviteModal({ onClose, onSuccess }) {
             </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-5 space-y-5">
-            {/* Email Input */}
+          <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            {!initialProjectId && (
+              <div>
+                <label className="block text-xs font-black text-slate-400 uppercase tracking-wider mb-2">
+                  {t('selectProject') || 'Select Project'}
+                </label>
+                <div className="relative">
+                  <FolderKanban className={`absolute ${dir === 'rtl' ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-slate-400`} size={16} />
+                  <select
+                    value={selectedProjectId}
+                    onChange={(e) => setSelectedProjectId(e.target.value)}
+                    className={`w-full ${dir === 'rtl' ? 'pr-10 pl-4' : 'pl-10 pr-4'} py-3 bg-slate-100 dark:bg-slate-800/50 border-none rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all dark:text-white appearance-none`}
+                  >
+                    {projects.length === 0 && <option value="">{t('noProjectsFound')}</option>}
+                    {projects.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-black text-slate-400 uppercase tracking-wider mb-2">
                 {t('emailAddress')}
@@ -108,7 +148,6 @@ export default function InviteModal({ onClose, onSuccess }) {
               </div>
             </div>
 
-            {/* Role Selection */}
             <div>
               <label className="block text-xs font-black text-slate-400 uppercase tracking-wider mb-2">
                 {t('role')}
@@ -136,13 +175,12 @@ export default function InviteModal({ onClose, onSuccess }) {
               </div>
             </div>
 
-            {/* Optional Message */}
             <div>
               <label className="block text-xs font-black text-slate-400 uppercase tracking-wider mb-2">
                 {t('personalMessage')} ({t('optional')})
               </label>
               <textarea
-                rows="3"
+                rows="2"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 className="w-full px-4 py-3 bg-slate-100 dark:bg-slate-800/50 border-none rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all resize-none dark:text-white"
@@ -150,7 +188,6 @@ export default function InviteModal({ onClose, onSuccess }) {
               />
             </div>
 
-            {/* Error Message */}
             {error && (
               <div className="flex items-center gap-2 p-3 bg-red-50 dark:bg-red-500/10 rounded-xl text-red-600 dark:text-red-400 text-xs">
                 <AlertCircle size={14} />
@@ -158,7 +195,6 @@ export default function InviteModal({ onClose, onSuccess }) {
               </div>
             )}
 
-            {/* Actions */}
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
