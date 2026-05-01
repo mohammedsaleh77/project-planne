@@ -67,7 +67,18 @@ async function request(path, options = {}, isRetry = false) {
 
     if (res.status === 204) return {};
     const text = await res.text();
-    return text ? JSON.parse(text) : {};
+    if (!text) return {};
+
+    const data = JSON.parse(text);
+
+    // ✅ Auto-unwrap paginated responses so existing code stays intact.
+    // DRF Pagination returns: { count, next, previous, results: [...] }
+    if (data && typeof data === 'object' && Array.isArray(data.results) &&
+        'count' in data && ('next' in data || 'previous' in data)) {
+      return data.results;
+    }
+
+    return data;
 
   } catch (err) {
     clearTimeout(timeoutId);
@@ -77,6 +88,39 @@ async function request(path, options = {}, isRetry = false) {
     throw err;
   }
 }
+
+/**
+ * ✅ Use this when you explicitly need pagination metadata
+ * (count, next, previous, results) — e.g. for "Load More" buttons.
+ */
+async function requestPaginated(path, options = {}) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch(`${BASE_URL}${path}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+        ...options.headers,
+      },
+      ...options,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(error.error || error.detail || `Request failed (${res.status})`);
+    }
+    if (res.status === 204) return { results: [], count: 0, next: null, previous: null };
+    return res.json();
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err.name === 'AbortError') throw new Error('Request timed out.');
+    throw err;
+  }
+}
+
 
 /** Helper: get the active workspace ID from localStorage */
 function getActiveWorkspaceId() {
@@ -156,7 +200,8 @@ export const api = {
   addProjectMember: (projectId, userId, role) => request(`/projects/${projectId}/members/add`, { method: 'POST', body: { user_id: userId, role } }),
   removeProjectMember: (projectId, userId) => request(`/projects/${projectId}/members/${userId}`, { method: 'DELETE' }),
   updateProjectMemberRole: (projectId, userId, role) => request(`/projects/${projectId}/members/${userId}/role`, { method: 'PATCH', body: { role } }),
-  acceptInvite: (inviteId) => request(`/invite/accept/${inviteId}`),
+  getInvitePreview: (inviteId) => request(`/invite/accept/${inviteId}`),        // GET — preview only
+  acceptInvite: (inviteId) => request(`/invite/accept/${inviteId}`, { method: 'POST' }), // POST — actual accept
 
   // ============== Profile & Settings APIs ==============
   getCurrentUser: () => request('/users/me'),

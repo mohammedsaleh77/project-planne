@@ -1,6 +1,18 @@
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from .models import User, Project, Task, ActivityLog, Notification, TeamInvite, ProjectMember, Workspace, WorkspaceMember
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+
+
+# ✅ Custom JWT serializer — embeds user name/email in token claims
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+        token['name'] = user.name
+        token['email'] = user.email
+        token['role'] = getattr(user, 'role', 'member')
+        return token
 
 
 class RegisterSerializer(serializers.ModelSerializer):

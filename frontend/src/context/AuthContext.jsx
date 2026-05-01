@@ -53,7 +53,12 @@ export function AuthProvider({ children }) {
         }
       });
       if (res.ok) {
-        const data = await res.json();
+        const raw = await res.json();
+
+        // ✅ Handle DRF Pagination: {count, next, previous, results:[...]}
+        // Also handle plain array (fallback for non-paginated responses)
+        const data = Array.isArray(raw) ? raw : (Array.isArray(raw?.results) ? raw.results : []);
+
         setWorkspaces(data);
 
         // If no active workspace is set, use the first one
@@ -66,6 +71,7 @@ export function AuthProvider({ children }) {
       console.error('Failed to fetch workspaces:', error);
     }
   }, [token, activeWorkspace]);
+
 
   useEffect(() => {
     if (token) {
@@ -95,14 +101,6 @@ export function AuthProvider({ children }) {
       // Fetch full profile and workspaces immediately
       await refreshUser(data.access);
       await fetchWorkspaces(data.access);
-
-      // Handle pending invite (redirect to accept page so user sees success)
-      const pendingInvite = localStorage.getItem('pendingInvite');
-      if (pendingInvite) {
-        localStorage.removeItem('pendingInvite');
-        window.location.href = `/invite/accept/${pendingInvite}`;
-        return true;
-      }
 
       return true;
     } else {

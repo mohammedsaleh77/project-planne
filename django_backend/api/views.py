@@ -6,8 +6,11 @@ import logging
 from rest_framework import viewsets, views, status, generics
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from django.db.models import Count, Q
 from django.utils import timezone
+from django.core.mail import send_mail       # ✅ Email sending
+from django.conf import settings             # ✅ Access settings
 from datetime import timedelta
 from .models import User, Project, Task, ActivityLog, Notification, TeamInvite, ProjectMember, Workspace, WorkspaceMember
 from .serializers import (
@@ -20,10 +23,70 @@ from .serializers import (
 logger = logging.getLogger(__name__)
 
 
+# ============================================================
+# ✅ Custom Throttle Classes
+# ============================================================
+class LoginRateThrottle(AnonRateThrottle):
+    """Strict rate limit for login attempts: 5/minute per IP."""
+    scope = 'login'
+
+
+class RegisterRateThrottle(AnonRateThrottle):
+    """Strict rate limit for registration: 3/minute per IP."""
+    scope = 'register'
+
+
+# ============================================================
+# ✅ WebSocket Notification Helper
+# ============================================================
+def notify_user(user, content, notification_type='info', entity_type=None, entity_id=None):
+    """
+    Create a Notification in the database AND push it to the user's
+    WebSocket channel group in one call.
+
+    Usage:
+        notify_user(request.user, 'Task completed!', 'success', 'task', task.id)
+    """
+    notification = Notification.objects.create(
+        user=user,
+        content=content,
+        notification_type=notification_type,
+        entity_type=entity_type,
+        entity_id=str(entity_id) if entity_id else None,
+    )
+
+    # Push to WebSocket channel layer (non-blocking)
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        channel_layer = get_channel_layer()
+        if channel_layer is not None:
+            async_to_sync(channel_layer.group_send)(
+                f'notifications_{user.id}',
+                {
+                    'type': 'notification.send',
+                    'notification': {
+                        'id': str(notification.id),
+                        'content': notification.content,
+                        'notification_type': notification.notification_type,
+                        'entity_type': notification.entity_type,
+                        'entity_id': notification.entity_id,
+                        'is_read': notification.is_read,
+                        'created_at': notification.created_at.isoformat(),
+                    }
+                }
+            )
+    except Exception as e:
+        # WebSocket push failure should never break the main request
+        logger.warning(f'WebSocket push failed for user {user.id}: {e}')
+
+    return notification
+
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
     serializer_class = RegisterSerializer
+    throttle_classes = [RegisterRateThrottle]  # ✅ Max 3 registrations/minute
 
     def perform_create(self, serializer):
         user = serializer.save()
@@ -57,7 +120,8 @@ class WorkspaceViewSet(viewsets.ModelViewSet):
         )
         ActivityLog.objects.create(
             user=self.request.user, action='created',
-            entity_type='workspace', entity_id=workspace.id, entity_name=workspace.name
+            entity_type='workspace', entity_id=workspace.id, entity_name=workspace.name,
+            project_id=None  # workspace-level event, no project
         )
 
     @staticmethod
@@ -131,7 +195,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
         project = serializer.save(workspace=workspace, color=color, icon=icon, created_by=self.request.user)
         ActivityLog.objects.create(
             user=self.request.user, action='created',
-            entity_type='project', entity_id=project.id, entity_name=project.name
+            entity_type='project', entity_id=project.id, entity_name=project.name,
+            project_id=str(project.id)  # ✅ store project_id for workspace filtering
         )
         logger.info(f"Project '{project.name}' created by {self.request.user.email}")
 
@@ -143,13 +208,15 @@ class ProjectViewSet(viewsets.ModelViewSet):
         project = serializer.save()
         ActivityLog.objects.create(
             user=self.request.user, action='updated',
-            entity_type='project', entity_id=project.id, entity_name=project.name
+            entity_type='project', entity_id=project.id, entity_name=project.name,
+            project_id=str(project.id)  # ✅
         )
 
     def perform_destroy(self, instance):
         ActivityLog.objects.create(
             user=self.request.user, action='deleted',
-            entity_type='project', entity_id=instance.id, entity_name=instance.name
+            entity_type='project', entity_id=instance.id, entity_name=instance.name,
+            project_id=str(instance.id)  # ✅
         )
         logger.info(f"Project '{instance.name}' deleted by {self.request.user.email}")
         instance.delete()
@@ -188,11 +255,11 @@ class TaskViewSet(viewsets.ModelViewSet):
             entity_type='task', entity_id=task.id,
             entity_name=task.title, project_id=task.project_id
         )
-        Notification.objects.create(
-            user=self.request.user,
-            content=f"You have a new task assigned: {task.title}",
-            notification_type="info",
-            entity_type="task",
+        notify_user(
+            self.request.user,
+            f"You have a new task assigned: {task.title}",
+            notification_type='info',
+            entity_type='task',
             entity_id=task.id
         )
         logger.info(f"Task '{task.title}' created in project {task.project_id}")
@@ -210,11 +277,11 @@ class TaskViewSet(viewsets.ModelViewSet):
             entity_name=task.title, project_id=task.project_id
         )
         if task.status == 'done':
-            Notification.objects.create(
-                user=self.request.user,
-                content=f"Task completed: {task.title}",
-                notification_type="success",
-                entity_type="task",
+            notify_user(
+                self.request.user,
+                f"Task completed: {task.title}",
+                notification_type='success',
+                entity_type='task',
                 entity_id=task.id
             )
 
@@ -267,9 +334,22 @@ class DashboardAnalyticsView(views.APIView):
             })
 
         project_ids = [str(p.id) for p in projects]
-        recent_activity = ActivityLog.objects.filter(
-            Q(project_id__in=project_ids) | Q(user=user)
-        ).select_related('user').order_by('-created_at')[:5]
+
+        # ✅ Filter activities by workspace:
+        # Case 1 — activities logged with project_id (tasks, project events)
+        # Case 2 — activities with no project_id are workspace-level events;
+        #           only include them if the workspace_id matches
+        if workspace_id:
+            recent_activity = ActivityLog.objects.filter(
+                Q(project_id__in=project_ids) |                     # task/project events in this workspace
+                Q(project_id__isnull=True, entity_type='workspace',  # workspace events for THIS workspace
+                  entity_id=workspace_id)
+            ).select_related('user').order_by('-created_at')[:10]
+        else:
+            # No workspace filter — show all activities for accessible projects
+            recent_activity = ActivityLog.objects.filter(
+                project_id__in=project_ids
+            ).select_related('user').order_by('-created_at')[:10]
 
         recent_activity_data = [
             {
@@ -279,7 +359,8 @@ class DashboardAnalyticsView(views.APIView):
                 'action': log.action,
                 'entity_type': log.entity_type,
                 'entity_name': log.entity_name,
-                'created_at': log.created_at
+                # ✅ FIX 2: Serialize as ISO 8601 string so JS Date() parses correctly
+                'created_at': log.created_at.isoformat() if log.created_at else None,
             }
             for log in recent_activity
         ]
@@ -292,6 +373,7 @@ class DashboardAnalyticsView(views.APIView):
             'topProjects': projects_data,
             'recentActivity': recent_activity_data
         })
+
 
 
 class WorkspaceAnalyticsView(views.APIView):
@@ -535,11 +617,11 @@ class AISavePlanView(views.APIView):
             entity_name=project.name
         )
 
-        Notification.objects.create(
-            user=user,
-            content=f"AI generated project '{project.name}' is ready",
-            notification_type="success",
-            entity_type="project",
+        notify_user(
+            user,
+            f"AI generated project '{project.name}' is ready",
+            notification_type='success',
+            entity_type='project',
             entity_id=project.id
         )
 
@@ -668,10 +750,10 @@ class SendInviteView(views.APIView):
                 'invite_id': invite.id
             })
 
-        Notification.objects.create(
-            user=request.user,
-            content=f"Invitation sent to {email} for project '{project.name}'",
-            notification_type="success"
+        notify_user(
+            request.user,
+            f"Invitation sent to {email} for project '{project.name}'",
+            notification_type='success'
         )
 
         return Response({
@@ -951,11 +1033,11 @@ class AddProjectMemberView(views.APIView):
         if not created:
             return Response({'message': 'User already in project'}, status=200)
         
-        Notification.objects.create(
-            user=user,
-            content=f"You have been added to project '{project.name}' as {role}",
-            notification_type="success",
-            entity_type="project",
+        notify_user(
+            user,
+            f"You have been added to project '{project.name}' as {role}",
+            notification_type='success',
+            entity_type='project',
             entity_id=project.id
         )
         
@@ -1012,70 +1094,236 @@ class UpdateProjectMemberRoleView(views.APIView):
 
 
 class AcceptInviteView(views.APIView):
-    """Accept invitation and add user to project and workspace"""
+    """
+    Invite acceptance view with two methods:
+    - GET  → Returns invite preview/details (does NOT accept the invite)
+    - POST → Actually accepts the invite and adds the user to the project
+    """
     permission_classes = [AllowAny]
 
     def get(self, request, invite_id):
+        """Preview invite details — safe to call, does NOT accept."""
         try:
             invite = TeamInvite.objects.get(id=invite_id, status='pending')
         except TeamInvite.DoesNotExist:
             return Response({'error': 'Invalid or expired invite'}, status=404)
 
-        # Get or create the invited user
+        project = invite.project
+        workspace = invite.workspace or (project.workspace if project else None)
+
+        return Response({
+            'invite_id': str(invite.id),
+            'email': invite.email,
+            'role': invite.role,
+            'message': invite.message,
+            'project_name': project.name if project else None,
+            'project_id': str(project.id) if project else None,
+            'workspace_name': workspace.name if workspace else None,
+            'invited_by_name': invite.invited_by.name if invite.invited_by else 'Someone',
+            'invited_by_email': invite.invited_by.email if invite.invited_by else None,
+        })
+
+    def post(self, request, invite_id):
+        """Actually accept the invite — called only when user clicks 'Accept'."""
+        try:
+            invite = TeamInvite.objects.get(id=invite_id, status='pending')
+        except TeamInvite.DoesNotExist:
+            return Response({'error': 'Invalid or expired invite'}, status=404)
+
+        project = invite.project
+        workspace = invite.workspace or (project.workspace if project else None)
+
+        # ─────────────────────────────────────────────────
+        # CASE 1: User is already logged in (JWT present)
+        # ─────────────────────────────────────────────────
+        if request.user and request.user.is_authenticated:
+            user = request.user
+
+            if project:
+                ProjectMember.objects.get_or_create(
+                    project=project,
+                    user=user,
+                    defaults={'role': invite.role}
+                )
+
+            if workspace:
+                WorkspaceMember.objects.get_or_create(
+                    workspace=workspace,
+                    user=user,
+                    defaults={'role': invite.role}
+                )
+                logger.info(f"User {user.email} accepted invite and joined workspace {workspace.name}")
+
+            invite.status = 'accepted'
+            invite.save()
+
+            if invite.invited_by:
+                notify_user(
+                    invite.invited_by,
+                    f"{user.name} accepted the invitation to join {project.name if project else 'the workspace'}",
+                    notification_type='success',
+                    entity_type='project',
+                    entity_id=project.id if project else None
+                )
+
+            return Response({
+                'success': True,
+                'project_name': project.name if project else None,
+                'workspace_name': workspace.name if workspace else None,
+                'redirect': f'/projects/{project.id}' if project else '/dashboard'
+            })
+
+        # ─────────────────────────────────────────────────
+        # CASE 2: Not logged in — create/get account from invite email
+        # ─────────────────────────────────────────────────
         user, user_created = User.objects.get_or_create(
             email=invite.email,
             defaults={'username': invite.email, 'name': invite.email.split('@')[0]}
         )
 
-        # If user is brand new, create a personal workspace for them too
         if user_created:
             personal_ws = Workspace.objects.create(
                 name=f"{user.name}'s Workspace",
                 description="Personal workspace created automatically.",
                 created_by=user
             )
-            WorkspaceMember.objects.create(
-                workspace=personal_ws,
-                user=user,
-                role='owner'
-            )
+            WorkspaceMember.objects.create(workspace=personal_ws, user=user, role='owner')
 
-        # Add to project
-        project = invite.project
         if project:
             ProjectMember.objects.get_or_create(
-                project=project,
-                user=user,
-                defaults={'role': invite.role}
+                project=project, user=user, defaults={'role': invite.role}
             )
 
-        # Add to workspace (either from invite or from project's workspace)
-        workspace = invite.workspace or (project.workspace if project else None)
         if workspace:
             WorkspaceMember.objects.get_or_create(
-                workspace=workspace,
-                user=user,
-                defaults={'role': invite.role}
+                workspace=workspace, user=user, defaults={'role': invite.role}
             )
-            logger.info(f"User {user.email} added to workspace {workspace.name}")
+            logger.info(f"User {user.email} accepted invite and joined workspace {workspace.name}")
 
         invite.status = 'accepted'
         invite.save()
 
-        Notification.objects.create(
-            user=invite.invited_by,
-            content=f"{user.name} accepted the invitation to join {project.name if project else 'the workspace'}",
-            notification_type="success",
-            entity_type="project",
-            entity_id=project.id if project else None
-        ) if invite.invited_by else None
+        if invite.invited_by:
+            notify_user(
+                invite.invited_by,
+                f"{user.name} accepted the invitation to join {project.name if project else 'the workspace'}",
+                notification_type='success',
+                entity_type='project',
+                entity_id=project.id if project else None
+            )
 
         from rest_framework_simplejwt.tokens import RefreshToken
         refresh = RefreshToken.for_user(user)
 
         return Response({
+            'success': True,
+            'project_name': project.name if project else None,
+            'workspace_name': workspace.name if workspace else None,
             'access': str(refresh.access_token),
             'refresh': str(refresh),
             'user': {'id': user.id, 'name': user.name, 'email': user.email},
-            'redirect': f'/projects/{project.id}' if project else '/projects'
+            'redirect': f'/projects/{project.id}' if project else '/dashboard'
         })
+
+
+
+
+# ============================================================
+# ✅ Forgot / Reset Password Views
+# ============================================================
+from django.contrib.auth.tokens import PasswordResetTokenGenerator
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+from django.utils.encoding import force_bytes, force_str
+
+
+class ForgotPasswordView(views.APIView):
+    """
+    POST /api/auth/forgot-password/
+    Sends a password reset link to the given email.
+    Always returns 200 to avoid user enumeration.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [AnonRateThrottle]
+
+    def post(self, request):
+        email = request.data.get('email', '').strip().lower()
+        if not email:
+            return Response({'error': 'Email is required'}, status=400)
+
+        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+
+        try:
+            user = User.objects.get(email__iexact=email)
+            token_gen = PasswordResetTokenGenerator()
+            token = token_gen.make_token(user)
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            reset_link = f"{frontend_url}/reset-password/{uid}/{token}"
+
+            send_mail(
+                subject='Reset Your Project Planner Password',
+                message=f"""Hello {user.name},
+
+You requested a password reset for your Project Planner account.
+
+Click the link below to set a new password (valid for 1 hour):
+{reset_link}
+
+If you did not request this, please ignore this email — your password will not change.
+
+Project Planner Team""",
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
+            logger.info(f"Password reset email sent to {email}")
+        except User.DoesNotExist:
+            logger.info(f"Password reset requested for unknown email: {email}")
+
+        # Always return 200 — never reveal if email exists
+        return Response({
+            'message': 'If this email is registered, you will receive a reset link shortly.'
+        })
+
+
+class ResetPasswordView(views.APIView):
+    """
+    POST /api/auth/reset-password/
+    Validates uid + token, sets the new password, invalidates all sessions.
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        uid = request.data.get('uid', '')
+        token = request.data.get('token', '')
+        new_password = request.data.get('new_password', '')
+
+        if not all([uid, token, new_password]):
+            return Response({'error': 'uid, token, and new_password are required'}, status=400)
+
+        if len(new_password) < 6:
+            return Response({'error': 'Password must be at least 6 characters'}, status=400)
+
+        try:
+            user_pk = force_str(urlsafe_base64_decode(uid))
+            user = User.objects.get(pk=user_pk)
+        except (User.DoesNotExist, ValueError, TypeError, OverflowError):
+            return Response({'error': 'Invalid reset link'}, status=400)
+
+        token_gen = PasswordResetTokenGenerator()
+        if not token_gen.check_token(user, token):
+            return Response({'error': 'Reset link is invalid or has already been used'}, status=400)
+
+        # ✅ Set new password
+        user.set_password(new_password)
+        user.save()
+
+        # ✅ Blacklist all existing JWT tokens (logout from all devices)
+        try:
+            from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
+            for outstanding in OutstandingToken.objects.filter(user=user):
+                BlacklistedToken.objects.get_or_create(token=outstanding)
+        except Exception:
+            pass
+
+        logger.info(f"Password reset successful for {user.email}")
+        return Response({'message': 'Password reset successful. You can now log in.'})

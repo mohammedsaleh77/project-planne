@@ -9,7 +9,9 @@ from .views import (
     CurrentUserView, UpdateProfileView, ChangePasswordView, UpdateAvatarView,
     # Project Member Views
     ProjectMembersView, AddProjectMemberView, RemoveProjectMemberView, UpdateProjectMemberRoleView,
-    AcceptInviteView
+    AcceptInviteView,
+    # Password Reset
+    ForgotPasswordView, ResetPasswordView,
 )
 
 router = DefaultRouter(trailing_slash=False)
@@ -51,4 +53,8 @@ urlpatterns = [
     path('ai/plan', AIPlanView.as_view()),
     path('ai/save-plan', AISavePlanView.as_view()),
     path('notifications/mark-read', NotificationMarkAllReadView.as_view()),
+
+    # ✅ Password Reset (public - no auth required)
+    path('auth/forgot-password', ForgotPasswordView.as_view(), name='forgot-password'),
+    path('auth/reset-password', ResetPasswordView.as_view(), name='reset-password'),
 ]

@@ -21,7 +21,15 @@ export default function Login() {
     setIsLoading(true);
     try {
       await login(email, password);
-      navigate('/dashboard');
+
+      // ✅ If user came from an invite link, redirect back to accept it
+      const pendingInvite = localStorage.getItem('pendingInvite');
+      if (pendingInvite) {
+        localStorage.removeItem('pendingInvite');
+        navigate(`/accept-invite/${pendingInvite}`);
+      } else {
+        navigate('/dashboard');
+      }
     } catch (err) {
       setError(t('invalidCredentials'));
     } finally {
@@ -125,6 +133,16 @@ export default function Login() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+            </div>
+
+            {/* Forgot Password Link */}
+            <div className={`flex ${dir === 'rtl' ? 'justify-start' : 'justify-end'} -mt-2`}>
+              <Link
+                to="/forgot-password"
+                className="text-xs text-indigo-500 hover:text-indigo-700 dark:hover:text-indigo-300 font-semibold transition-colors"
+              >
+                {t('forgotPassword') || 'Forgot password?'}
+              </Link>
             </div>
 
             <motion.button

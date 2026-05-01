@@ -34,7 +34,15 @@ export default function Register() {
     setIsLoading(true);
     try {
       await register(name, email, password);
-      navigate('/dashboard');
+
+      // ✅ If user came from an invite link, go back to accept it
+      const pendingInvite = localStorage.getItem('pendingInvite');
+      if (pendingInvite) {
+        localStorage.removeItem('pendingInvite');
+        navigate(`/accept-invite/${pendingInvite}`);
+      } else {
+        navigate('/dashboard');
+      }
     } catch (err) {
       setError(err.message || t('error'));
     } finally {
